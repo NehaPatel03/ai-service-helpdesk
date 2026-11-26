@@ -50,8 +50,8 @@ export function DatasetImportModal({ isOpen, onClose, onImportSuccess }: Dataset
       } else {
         setErrorMessage(data.error || 'Failed to fetch dataset preview');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error fetching dataset preview');
+    } catch (err) {
+      setErrorMessage((err instanceof Error ? err.message : '') || 'Error fetching dataset preview');
     } finally {
       setLoadingPreview(false);
     }
@@ -76,8 +76,8 @@ export function DatasetImportModal({ isOpen, onClose, onImportSuccess }: Dataset
       } else {
         setErrorMessage(data.error || 'Dataset import failed');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error during dataset import');
+    } catch (err) {
+      setErrorMessage((err instanceof Error ? err.message : '') || 'Error during dataset import');
     } finally {
       setImporting(false);
     }

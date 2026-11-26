@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ai-service"))
 
-from app.db.connection import get_db_connection  # noqa: E402
+from app.db.connection import get_db_connection
 
 MIGRATIONS_DIR = ROOT / "db" / "migrations"
 
@@ -104,7 +104,7 @@ def main() -> int:
                     (f.name, checksum(f)),
                 )
             conn.commit()  # one transaction per migration file
-            print(f"  ok")
+            print("  ok")
         return 0
     except Exception as e:
         conn.rollback()

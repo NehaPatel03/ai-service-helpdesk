@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { SimilarIncident } from '@/lib/types';
 import { PriorityBadge, StatusBadge, CategoryBadge } from '@/components/Badges';
+import { runAfterEffect } from '@/lib/runAfterEffect';
 
 interface SimilarIncidentsSectionProps {
   ticketId: number;
@@ -45,9 +46,7 @@ export function SimilarIncidentsSection({ ticketId, onApplyResolution }: Similar
     }
   };
 
-  useEffect(() => {
-    fetchSimilar();
-  }, [ticketId]);
+  useEffect(() => runAfterEffect(fetchSimilar), [ticketId]);
 
   const handleCopy = (id: number, text: string) => {
     navigator.clipboard.writeText(text);
@@ -55,7 +54,8 @@ export function SimilarIncidentsSection({ ticketId, onApplyResolution }: Similar
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const getScoreBadgeClass = (score: number) => {
+  const getScoreBadgeClass = (score: number | null) => {
+    if (score == null) return 'bg-slate-700/50 text-slate-300 border-slate-600/40';
     if (score >= 80) return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
     if (score >= 60) return 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40';
     if (score >= 40) return 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40';
@@ -74,7 +74,7 @@ export function SimilarIncidentsSection({ ticketId, onApplyResolution }: Similar
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <span>🔍 Similar Incidents</span>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 font-medium">
-                AI Semantic Cosine
+                Hybrid vector + keyword
               </span>
             </h2>
             <p className="text-xs text-slate-400">
@@ -134,7 +134,7 @@ export function SimilarIncidentsSection({ ticketId, onApplyResolution }: Similar
                   {/* Similarity score badge */}
                   <div className="flex items-center gap-2 self-start sm:self-auto">
                     <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${getScoreBadgeClass(incident.similarityScore)}`}>
-                      {incident.similarityScore}% Match
+                      {incident.similarityScore == null ? 'Keyword match' : `${incident.similarityScore}% Match`}
                     </span>
                     <PriorityBadge priority={incident.priority} />
                     <StatusBadge status={incident.status} />

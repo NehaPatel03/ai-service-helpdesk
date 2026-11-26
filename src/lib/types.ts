@@ -178,7 +178,7 @@ export interface SimilarIncident {
   category: TicketCategory;
   priority: TicketPriority;
   status: TicketStatus;
-  similarityScore: number; // e.g. 89 for 89%
+  similarityScore: number | null; // e.g. 89 for 89%; null = matched by keywords only (no embedding yet)
   hasResolution: boolean;
   resolution: string | null;
   created_at: string;

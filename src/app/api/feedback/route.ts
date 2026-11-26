@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { aiServiceFetch, errorMessage, errorStatus } from '@/lib/aiService';
+import { rateLimit, LIMITS } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +11,9 @@ interface FeedbackBody {
 }
 
 export async function POST(request: Request) {
+  const limited = rateLimit(request, 'feedback', LIMITS.feedback);
+  if (limited) return limited;
+
   let body: FeedbackBody;
   try {
     body = await request.json();

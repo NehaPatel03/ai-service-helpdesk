@@ -30,15 +30,15 @@ os.chdir(ROOT)  # settings read .env.local from the working directory
 sys.path.insert(0, str(ROOT / "ai-service"))
 sys.path.insert(0, str(ROOT / "eval"))
 
-from app.config import settings  # noqa: E402
-from app.db.connection import get_db_connection  # noqa: E402
-from app.llm import get_genai_client, set_client_override  # noqa: E402
+from app.config import settings
+from app.db.connection import get_db_connection
+from app.llm import get_genai_client, set_client_override
 
-from harness.dataset import check_no_leakage, corpus_stats, load_golden, map_expected_articles, smoke_subset  # noqa: E402
-from harness.metered_client import ThrottledClient  # noqa: E402
-from harness.metrics import summarize_all  # noqa: E402
-from harness.report import export_judgments_csv, render_markdown  # noqa: E402
-from harness.runner import CONFIGS, TOP_K, QuotaStop, evaluate_item, is_degraded  # noqa: E402
+from harness.dataset import check_no_leakage, corpus_stats, load_golden, map_expected_articles, smoke_subset
+from harness.metered_client import ThrottledClient
+from harness.metrics import summarize_all
+from harness.report import export_judgments_csv, render_markdown
+from harness.runner import CONFIGS, TOP_K, QuotaStop, evaluate_item, is_degraded
 
 GOLDEN_PATH = ROOT / "eval" / "golden_set.jsonl"
 RESULTS_DIR = ROOT / "eval" / "results"

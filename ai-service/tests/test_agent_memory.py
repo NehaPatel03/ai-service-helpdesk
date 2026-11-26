@@ -2,7 +2,6 @@
 Unit Tests for Phase 3 Conversation Memory.
 """
 
-import pytest
 from app.agent.memory import (
     compose_rolling_summary,
     get_ticket_memory,

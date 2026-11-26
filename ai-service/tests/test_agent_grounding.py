@@ -2,7 +2,6 @@
 Unit Tests for Phase 3 Grounding Verification.
 """
 
-import pytest
 from app.agent.grounding import (
     extract_tool_grounded_ids,
     sanitize_grounded_analysis,

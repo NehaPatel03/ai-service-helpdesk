@@ -11,10 +11,10 @@ export async function GET(request: Request) {
 
     const data = await fetchDatasetPreview(limit);
     return NextResponse.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to preview dataset:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch dataset preview' },
+      { success: false, error: (error instanceof Error ? error.message : String(error)) || 'Failed to fetch dataset preview' },
       { status: 500 }
     );
   }

@@ -19,9 +19,9 @@ export async function GET(request: Request) {
       tickets = getAllTickets({ status, priority, category, search });
     }
     return NextResponse.json({ success: true, count: tickets.length, data: tickets });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to get tickets:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: (error instanceof Error ? error.message : String(error)) }, { status: 500 });
   }
 }
 
@@ -54,8 +54,8 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true, data: newTicket }, { status: 201 });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to create ticket:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: (error instanceof Error ? error.message : String(error)) }, { status: 500 });
   }
 }

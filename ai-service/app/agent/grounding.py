@@ -6,7 +6,7 @@ against evidence actually retrieved by tool calls during the specific agent exec
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import List, Optional, Set, Tuple
 
 from app.agent.schemas import Analysis, GroundingResult, ToolCallRecord
 

@@ -14,8 +14,8 @@ from pathlib import Path
 # Add ai-service to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent / "ai-service"))
 
-from app.db.connection import get_db_connection  # noqa: E402
-from app.rag.indexer import index_all_articles, index_tickets  # noqa: E402
+from app.db.connection import get_db_connection
+from app.rag.indexer import index_all_articles, index_tickets
 
 
 def main():

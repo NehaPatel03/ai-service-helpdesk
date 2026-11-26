@@ -12,14 +12,12 @@ Covers:
 
 from unittest.mock import MagicMock, patch
 import pytest
-from pydantic import ValidationError
 
-from app.rag.chunker import KBChunk, chunk_article
 from app.rag.embeddings import EMBED_DIM, embed_text, embed_texts
 from app.rag.retriever import CandidateChunk, reciprocal_rank_fusion
 from app.rag.reranker import rerank_candidates
 from app.rag.pipeline import retrieve_relevant_chunks
-from app.schemas import SearchResponse, SearchResultItem
+from app.schemas import SearchResultItem
 
 
 # ==============================================================================

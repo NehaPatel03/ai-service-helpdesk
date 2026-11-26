@@ -8,18 +8,20 @@ Provides endpoints for:
 - Indexing & Embedding: POST /index
 """
 
-import json
+import asyncio
 import logging
-import re
+import secrets
 from typing import List, Literal, Optional
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.db.connection import check_db_health, get_all_kb_articles, get_db_connection
+from app.db.connection import check_db_health, get_db_connection
 from app.agent.agent import run_incident_agent
 from app.insights import build_trace, cited_details
 from app.insights import router as insights_router
+from app.middleware import ObservabilityMiddleware, configure_logging
 from app.rag.pipeline import retrieve_relevant_chunks
 from app.rag.indexer import index_all_articles, index_tickets
 from app.schemas import (
@@ -33,8 +35,8 @@ from app.schemas import (
     TicketInput,
 )
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+# Logging: LOG_FORMAT=json in production (one JSON object per line, with request ids)
+configure_logging(settings.LOG_FORMAT, settings.LOG_LEVEL)
 logger = logging.getLogger("ai_service")
 
 # Initialize FastAPI app
@@ -44,13 +46,28 @@ app = FastAPI(
     version=settings.APP_VERSION,
 )
 
-# Enable CORS for Next.js web application
+# CORS: only the configured origins (the Next.js app calls this service server-side).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Request-ID"],
+)
+
+# Request ids, access logs and per-client rate limits on the expensive endpoints.
+app.add_middleware(
+    ObservabilityMiddleware,
+    limits={
+        path: limit
+        for path, limit in {
+            "/analyze-ticket": settings.RATE_LIMIT_ANALYZE_PER_MIN,
+            "/search": settings.RATE_LIMIT_SEARCH_PER_MIN,
+            "/feedback": settings.RATE_LIMIT_FEEDBACK_PER_MIN,
+        }.items()
+        if limit > 0
+    },
+    trust_forwarded=settings.TRUST_FORWARDED_FOR,
 )
 
 app.include_router(insights_router)
@@ -79,7 +96,7 @@ async def root():
 
 
 @app.get("/health", response_model=HealthResponse)
-async def health_check():
+def health_check():
     """Health check endpoint reporting API status, database reachability, and active models."""
     db_status = check_db_health()
     return HealthResponse(
@@ -104,7 +121,13 @@ async def analyze_ticket(request: AnalyzeTicketRequest):
     logger.info("Executing Phase 3 AI Agent for Ticket #%d: '%s' [%s / %s]", ticket.id, ticket.title, ticket.category, ticket.priority)
 
     try:
-        analysis, trace = run_incident_agent(ticket)
+        # The agent is blocking (Gemini + DB calls): run it in the threadpool so the event loop
+        # stays responsive, and bound the whole run. A timed-out run keeps going in its thread
+        # and still logs to agent_runs; the caller gets the fallback answer.
+        analysis, trace = await asyncio.wait_for(
+            run_in_threadpool(run_incident_agent, ticket),
+            timeout=settings.ANALYZE_TIMEOUT_SECONDS,
+        )
 
         tool_calls = [c.model_dump() for c in trace.tool_calls]
         kb_details, related_details = cited_details(tool_calls, analysis.kb_sources, analysis.related_ticket_ids)
@@ -140,6 +163,11 @@ async def analyze_ticket(request: AnalyzeTicketRequest):
             kb_source_details=kb_details,
             related_ticket_details=related_details,
         )
+    except asyncio.TimeoutError:
+        logger.error("Agent run for ticket #%d exceeded %.0fs; returning fallback", ticket.id, settings.ANALYZE_TIMEOUT_SECONDS)
+        fallback = generate_fallback_analysis(ticket)
+        fallback.status = "timeout"
+        return fallback
     except Exception as e:
         logger.error("Error running Phase 3 incident agent: %s", e, exc_info=True)
         return generate_fallback_analysis(ticket)
@@ -232,7 +260,7 @@ def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
 
 
 @app.get("/search", response_model=SearchResponse)
-async def search(
+def search(
     query: str = Query(..., min_length=2, description="Search query string"),
     category: Optional[str] = Query(None, description="Optional category filter"),
     top_k: int = Query(5, ge=1, le=20, description="Number of results to return"),
@@ -282,10 +310,13 @@ async def search(
 
 
 @app.post("/index", response_model=IndexResponse)
-async def index_data(request: IndexRequest):
+def index_data(request: IndexRequest, x_admin_token: Optional[str] = Header(None)):
     """
-    Indexes knowledge-base articles and chunks with embeddings into PostgreSQL pgvector.
+    Indexes knowledge-base articles and chunks with embeddings into PostgreSQL pgvector,
+    and embeds tickets missing an embedding. Requires X-Admin-Token when ADMIN_TOKEN is set.
     """
+    if settings.ADMIN_TOKEN and not secrets.compare_digest(x_admin_token or "", settings.ADMIN_TOKEN):
+        raise HTTPException(status_code=401, detail="Missing or invalid X-Admin-Token")
     logger.info("Indexing requested (reindex_all=%s)", request.reindex_all)
 
     conn = get_db_connection()

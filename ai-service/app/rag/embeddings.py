@@ -169,7 +169,7 @@ def embed_texts(
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"Failed to generate embeddings after {max_retries} attempts: {e}"
-                    )
+                    ) from e
                 time.sleep(delay)
                 delay *= 2.0
 

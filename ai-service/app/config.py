@@ -49,6 +49,28 @@ class Settings(BaseSettings):
     # Timeouts (seconds)
     LLM_TIMEOUT_SECONDS: float = 30.0
     TOOL_TIMEOUT_SECONDS: float = 15.0
+    ANALYZE_TIMEOUT_SECONDS: float = 50.0  # whole agent run; the web app waits 60s
+    # Retries for transient Gemini errors (429/5xx), with exponential backoff
+    LLM_MAX_ATTEMPTS: int = 3
+
+    # Production settings
+    # Comma-separated allowed browser origins (the Next.js app calls this service server-side,
+    # so browsers only need access if you expose the API directly).
+    CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # Requests per minute per client for expensive endpoints (0 disables).
+    RATE_LIMIT_ANALYZE_PER_MIN: int = 10
+    RATE_LIMIT_SEARCH_PER_MIN: int = 60
+    RATE_LIMIT_FEEDBACK_PER_MIN: int = 30
+    # Honour X-Forwarded-For for the client key (set true behind a hosting proxy).
+    TRUST_FORWARDED_FOR: bool = False
+    # When set, POST /index requires the header X-Admin-Token with this value.
+    ADMIN_TOKEN: str = ""
+    LOG_FORMAT: Literal["text", "json"] = "text"
+    LOG_LEVEL: str = "INFO"
+
+    @property
+    def cors_origins(self) -> List[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @property
     def gemini_models(self) -> List[str]:

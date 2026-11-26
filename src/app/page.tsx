@@ -17,12 +17,13 @@ import {
   Zap,
   Tag
 } from 'lucide-react';
-import { Ticket, TicketStatus, TicketPriority } from '@/lib/types';
+import { Ticket, TicketStatus, TicketPriority, DashboardStats } from '@/lib/types';
 import { StatusBadge, PriorityBadge, CategoryBadge } from '@/components/Badges';
 import { CreateTicketModal } from '@/components/CreateTicketModal';
+import { runAfterEffect } from '@/lib/runAfterEffect';
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
@@ -41,9 +42,7 @@ export default function DashboardPage() {
     }
   };
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
+  useEffect(() => runAfterEffect(fetchStats), []);
 
   const total = stats?.totalTickets || 0;
   const resolvedCount = stats?.resolvedTickets || 0;
@@ -291,7 +290,7 @@ export default function DashboardPage() {
 
             <div className="space-y-2.5">
               {['Urgent', 'High', 'Medium', 'Low'].map((prio) => {
-                const count = stats?.priorityBreakdown?.find((p: any) => p.priority === prio)?.count || 0;
+                const count = stats?.priorityBreakdown?.find((p) => p.priority === prio)?.count || 0;
                 const safeTotal = total || 1;
                 const pct = Math.round((count / safeTotal) * 100);
                 const colorClass =

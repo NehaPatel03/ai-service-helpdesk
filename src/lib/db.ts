@@ -308,11 +308,18 @@ function seedInitialData(db: Database.Database) {
   }
 }
 
+// Row shapes as stored in SQLite (JSON / boolean columns are TEXT / INTEGER).
+type SqlParam = string | number | bigint | Buffer | null;
+type CountRow = { count: number };
+type KBArticleRow = Omit<KnowledgeArticle, 'tags'> & { tags: string };
+type EmbeddingRow = { embedding_json: string; content_hash: string };
+type MessageRow = Omit<TicketChatMessage, 'is_fallback'> & { is_fallback: number };
+
 // Ticket queries
 export function getAllTickets(filters?: { status?: string; priority?: string; category?: string; search?: string }): Ticket[] {
   const db = getDatabase();
   let query = 'SELECT * FROM tickets WHERE 1=1';
-  const params: any[] = [];
+  const params: SqlParam[] = [];
 
   if (filters?.status && filters.status !== 'All') {
     query += ' AND status = ?';
@@ -414,7 +421,7 @@ export function updateTicket(
   ];
 
   const setClauses: string[] = [];
-  const params: any[] = [];
+  const params: SqlParam[] = [];
 
   for (const [key, value] of Object.entries(updates)) {
     if (allowedFields.includes(key) && value !== undefined) {
@@ -446,7 +453,7 @@ export function deleteTicket(id: number): boolean {
 export function getAllKBArticles(search?: string, category?: string): KnowledgeArticle[] {
   const db = getDatabase();
   let query = 'SELECT * FROM knowledge_base WHERE 1=1';
-  const params: any[] = [];
+  const params: SqlParam[] = [];
 
   if (category && category !== 'All') {
     query += ' AND category = ?';
@@ -460,7 +467,7 @@ export function getAllKBArticles(search?: string, category?: string): KnowledgeA
   }
 
   query += ' ORDER BY id ASC';
-  const rows = db.prepare(query).all(...params) as any[];
+  const rows = db.prepare(query).all(...params) as KBArticleRow[];
   
   return rows.map(row => ({
     ...row,
@@ -470,7 +477,7 @@ export function getAllKBArticles(search?: string, category?: string): KnowledgeA
 
 export function getKBArticleById(id: number): KnowledgeArticle | null {
   const db = getDatabase();
-  const row = db.prepare('SELECT * FROM knowledge_base WHERE id = ?').get(id) as any;
+  const row = db.prepare('SELECT * FROM knowledge_base WHERE id = ?').get(id) as KBArticleRow | undefined;
   if (!row) return null;
   return {
     ...row,
@@ -515,11 +522,11 @@ export function findRelevantKBArticles(ticketTitle: string, ticketDesc: string, 
 // Dashboard statistics
 export function getDashboardStats() {
   const db = getDatabase();
-  const totalTickets = (db.prepare('SELECT COUNT(*) as count FROM tickets').get() as any).count;
-  const openTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'Open'").get() as any).count;
-  const inProgressTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'In Progress'").get() as any).count;
-  const resolvedTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'Resolved'").get() as any).count;
-  const closedTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'Closed'").get() as any).count;
+  const totalTickets = (db.prepare('SELECT COUNT(*) as count FROM tickets').get() as CountRow).count;
+  const openTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'Open'").get() as CountRow).count;
+  const inProgressTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'In Progress'").get() as CountRow).count;
+  const resolvedTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'Resolved'").get() as CountRow).count;
+  const closedTickets = (db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'Closed'").get() as CountRow).count;
 
   const recentTickets = db.prepare('SELECT * FROM tickets ORDER BY created_at DESC LIMIT 6').all() as Ticket[];
 
@@ -610,7 +617,7 @@ export function saveTicketEmbedding(ticketId: number, embedding: number[], conte
 
 export function getTicketEmbedding(ticketId: number): { embedding: number[]; contentHash: string } | null {
   const db = getDatabase();
-  const row = db.prepare('SELECT embedding_json, content_hash FROM ticket_embeddings WHERE ticket_id = ?').get(ticketId) as any;
+  const row = db.prepare('SELECT embedding_json, content_hash FROM ticket_embeddings WHERE ticket_id = ?').get(ticketId) as EmbeddingRow | undefined;
   if (!row) return null;
   return {
     embedding: JSON.parse(row.embedding_json || '[]'),
@@ -620,7 +627,7 @@ export function getTicketEmbedding(ticketId: number): { embedding: number[]; con
 
 export function getAllTicketEmbeddings(): Array<{ ticket_id: number; embedding: number[]; contentHash: string }> {
   const db = getDatabase();
-  const rows = db.prepare('SELECT ticket_id, embedding_json, content_hash FROM ticket_embeddings').all() as any[];
+  const rows = db.prepare('SELECT ticket_id, embedding_json, content_hash FROM ticket_embeddings').all() as (EmbeddingRow & { ticket_id: number })[];
   return rows.map(r => ({
     ticket_id: r.ticket_id,
     embedding: JSON.parse(r.embedding_json || '[]'),
@@ -636,7 +643,7 @@ export function deleteTicketEmbedding(ticketId: number): void {
 // Conversational Chat Messages Storage per Ticket
 export function getTicketMessages(ticketId: number): TicketChatMessage[] {
   const db = getDatabase();
-  const rows = db.prepare('SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY id ASC').all(ticketId) as any[];
+  const rows = db.prepare('SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY id ASC').all(ticketId) as MessageRow[];
   return rows.map(r => ({
     ...r,
     is_fallback: Boolean(r.is_fallback)
@@ -657,7 +664,7 @@ export function saveTicketMessage(ticketId: number, sender: 'user' | 'assistant'
     VALUES (?, ?, ?, ?)
   `);
   const info = stmt.run(ticketId, sender, message, isFallback ? 1 : 0);
-  const row = db.prepare('SELECT * FROM ticket_messages WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
+  const row = db.prepare('SELECT * FROM ticket_messages WHERE id = ?').get(Number(info.lastInsertRowid)) as MessageRow;
   return {
     ...row,
     is_fallback: Boolean(row.is_fallback)

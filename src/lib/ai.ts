@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { Ticket, AIAnalysisResult, KnowledgeArticle, TICKET_CATEGORIES } from './types';
+import { Ticket, AIAnalysisResult, KnowledgeArticle, TICKET_CATEGORIES, TicketCategory, TicketPriority } from './types';
 import { getAllKBArticles } from './db';
 
 const VALID_CATEGORIES = TICKET_CATEGORIES;
@@ -60,8 +60,8 @@ Respond ONLY with valid JSON conforming to this exact structure:
 
           rawText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text;
           if (rawText) break;
-        } catch (modelErr: any) {
-          console.warn(`Attempt with ${model} failed, trying fallback model...`, modelErr?.message || modelErr);
+        } catch (modelErr) {
+          console.warn(`Attempt with ${model} failed, trying fallback model...`, (modelErr instanceof Error ? (modelErr instanceof Error ? modelErr.message : String(modelErr)) : String(modelErr)));
         }
       }
 
@@ -79,28 +79,34 @@ Respond ONLY with valid JSON conforming to this exact structure:
   return generateIntelligentAnalysis(ticket, kbArticles);
 }
 
-function sanitizeAIOutput(raw: any, ticket: Ticket, kbArticles: KnowledgeArticle[]): AIAnalysisResult {
-  const suggestedCategory = VALID_CATEGORIES.includes(raw.suggestedCategory) 
-    ? raw.suggestedCategory 
+function sanitizeAIOutput(raw: Record<string, unknown>, ticket: Ticket, kbArticles: KnowledgeArticle[]): AIAnalysisResult {
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+  const suggestedCategory = (VALID_CATEGORIES as readonly string[]).includes(text(raw.suggestedCategory))
+    ? (raw.suggestedCategory as TicketCategory)
     : ticket.category;
 
-  const suggestedPriority = VALID_PRIORITIES.includes(raw.suggestedPriority) 
-    ? raw.suggestedPriority 
+  const suggestedPriority = (VALID_PRIORITIES as readonly string[]).includes(text(raw.suggestedPriority))
+    ? (raw.suggestedPriority as TicketPriority)
     : ticket.priority;
 
-  const validArticleIds = Array.isArray(raw.relevantArticleIds) 
-    ? raw.relevantArticleIds.filter((id: number) => kbArticles.some(a => a.id === id))
+  const validArticleIds = Array.isArray(raw.relevantArticleIds)
+    ? raw.relevantArticleIds.filter((id): id is number => typeof id === 'number' && kbArticles.some(a => a.id === id))
+    : [];
+
+  const steps = Array.isArray(raw.keyTroubleshootingSteps)
+    ? raw.keyTroubleshootingSteps.filter((s): s is string => typeof s === 'string')
     : [];
 
   return {
-    summary: raw.summary || `Support incident regarding ${ticket.title}`,
+    summary: text(raw.summary) || `Support incident regarding ${ticket.title}`,
     suggestedCategory,
     suggestedPriority,
-    possibleCause: raw.possibleCause || 'Underlying configuration error or service disruption.',
-    suggestedSolution: raw.suggestedSolution || '1. Verify service logs\n2. Restart affected component\n3. Confirm connectivity',
+    possibleCause: text(raw.possibleCause) || 'Underlying configuration error or service disruption.',
+    suggestedSolution: text(raw.suggestedSolution) || '1. Verify service logs\n2. Restart affected component\n3. Confirm connectivity',
     relevantArticleIds: validArticleIds,
-    keyTroubleshootingSteps: Array.isArray(raw.keyTroubleshootingSteps) && raw.keyTroubleshootingSteps.length > 0
-      ? raw.keyTroubleshootingSteps
+    keyTroubleshootingSteps: steps.length > 0
+      ? steps
       : ['Verify error messages in logs', 'Check network connectivity & permissions', 'Apply standard troubleshooting runbook']
   };
 }

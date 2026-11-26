@@ -8,8 +8,7 @@ vector embeddings and generated full-text tsvector search tokens.
 
 import logging
 import time
-from typing import Any, Dict, List, Optional
-import psycopg2
+from typing import Any, Dict, List
 from psycopg2.extras import execute_batch, RealDictCursor
 
 from app.rag.chunker import chunk_article, KBChunk

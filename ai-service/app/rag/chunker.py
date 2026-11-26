@@ -6,7 +6,7 @@ approximately 300-500 tokens (1200-2000 characters) while preserving markdown
 structure, sentence boundaries, and article metadata.
 """
 
-from typing import List, Optional
+from typing import List
 from pydantic import BaseModel, Field
 
 

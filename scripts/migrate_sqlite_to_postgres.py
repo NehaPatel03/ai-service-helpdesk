@@ -14,7 +14,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict
 
 
 def migrate_data(
@@ -72,10 +72,10 @@ def migrate_data(
         import psycopg2
         import urllib.parse
         from psycopg2.extras import execute_batch
-    except ImportError:
-        raise ImportError("psycopg2-binary is required. Run: pip install psycopg2-binary")
+    except ImportError as e:
+        raise ImportError("psycopg2-binary is required. Run: pip install psycopg2-binary") from e
 
-    print(f"🔌 Connecting to PostgreSQL...")
+    print("🔌 Connecting to PostgreSQL...")
     try:
         pg_conn = psycopg2.connect(pg_url)
     except Exception as initial_err:
@@ -96,7 +96,7 @@ def migrate_data(
                 sslmode="require" if "sslmode" in pg_url else "prefer",
             )
         except Exception as retry_err:
-            raise RuntimeError(f"Could not connect to PostgreSQL: {initial_err} (fallback: {retry_err})")
+            raise RuntimeError(f"Could not connect to PostgreSQL: {initial_err} (fallback: {retry_err})") from retry_err
 
     p_cur = pg_conn.cursor()
 

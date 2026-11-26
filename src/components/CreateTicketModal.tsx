@@ -2,12 +2,12 @@
 
 import React, { useState } from 'react';
 import { X, Plus, Sparkles, Loader2, AlertCircle } from 'lucide-react';
-import { TicketPriority, TicketCategory, TICKET_CATEGORIES } from '@/lib/types';
+import { Ticket, TicketPriority, TicketCategory, TICKET_CATEGORIES } from '@/lib/types';
 
 interface CreateTicketModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onTicketCreated?: (ticket: any) => void;
+  onTicketCreated?: (ticket: Ticket) => void;
 }
 
 const CATEGORIES: readonly TicketCategory[] = TICKET_CATEGORIES;
@@ -66,8 +66,8 @@ export function CreateTicketModal({ isOpen, onClose, onTicketCreated }: CreateTi
         onTicketCreated(result.data);
       }
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Something went wrong while submitting.');
+    } catch (err) {
+      setError((err instanceof Error ? err.message : '') || 'Something went wrong while submitting.');
     } finally {
       setLoading(false);
     }

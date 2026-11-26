@@ -1,0 +1,59 @@
+# Render Blueprint: deploys both services with native runtimes (no Docker).
+# Database: the existing Neon PostgreSQL (pgvector) instance; set DATABASE_URL as a secret.
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  # ---------------------------------------------------------------- FastAPI AI service
+  - type: web
+    name: digiplus-ai-service
+    runtime: python
+    plan: free
+    buildCommand: pip install -r ai-service/requirements.txt
+    startCommand: uvicorn app.main:app --app-dir ai-service --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DATABASE_URL
+        sync: false # Neon connection string (secret)
+      - key: GEMINI_API_KEY
+        sync: false # secret
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EMBED_MODEL
+        value: gemini-embedding-001
+      - key: EMBED_DIM
+        value: "768"
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://digiplus-web.onrender.com
+      - key: ADMIN_TOKEN
+        generateValue: true # required by POST /index
+      - key: TRUST_FORWARDED_FOR
+        value: "true"
+      - key: LOG_FORMAT
+        value: json
+      - key: RATE_LIMIT_ANALYZE_PER_MIN
+        value: "10"
+
+  # ---------------------------------------------------------------- Next.js web app
+  - type: web
+    name: digiplus-web
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/stats
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: DATABASE_URL
+        sync: false # same Neon connection string (secret)
+      - key: GEMINI_API_KEY
+        sync: false # used by the in-process fallback analysis and the chat assistant
+      - key: AI_SERVICE_URL
+        sync: false # e.g. https://digiplus-ai-service.onrender.com
+      - key: RATE_LIMIT_ANALYZE_PER_MIN
+        value: "10"

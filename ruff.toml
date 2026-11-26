@@ -1,0 +1,15 @@
+# Python lint configuration (ai-service, eval, scripts, tests). Run: ruff check .
+target-version = "py311"
+line-length = 130
+extend-exclude = ["node_modules", ".next", "data"]
+
+[lint]
+# Ruff defaults (pyflakes + core pycodestyle errors) plus unused-noqa and bugbear's most useful checks.
+select = ["E4", "E7", "E9", "F", "B006", "B008", "B904", "RUF100"]
+# FastAPI's Query(...) defaults are the documented pattern.
+extend-ignore = ["B008"]
+
+[lint.per-file-ignores]
+# Scripts adjust sys.path before importing project modules.
+"eval/run.py" = ["E402"]
+"scripts/*.py" = ["E402"]

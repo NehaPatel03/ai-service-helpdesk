@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getTicketById, getTicketMessages, clearTicketMessages } from '@/lib/db';
 import { isPostgresAvailable, pgGetTicketById } from '@/lib/postgres';
 import { processTicketChat } from '@/lib/chat';
+import { rateLimit, LIMITS } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,16 +41,19 @@ export async function GET(request: Request) {
       count: messages.length,
       data: messages
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to get ticket chat messages:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to retrieve messages' },
+      { success: false, error: (error instanceof Error ? error.message : String(error)) || 'Failed to retrieve messages' },
       { status: 500 }
     );
   }
 }
 
 export async function POST(request: Request) {
+  const limited = rateLimit(request, 'chat', LIMITS.chat);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const { ticketId, message } = body;
@@ -83,10 +87,10 @@ export async function POST(request: Request) {
       success: true,
       data: result
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to process ticket chat message:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to generate assistant response' },
+      { success: false, error: (error instanceof Error ? error.message : String(error)) || 'Failed to generate assistant response' },
       { status: 500 }
     );
   }
@@ -117,10 +121,10 @@ export async function DELETE(request: Request) {
       success,
       message: `Chat history cleared for Ticket #${ticketId}`
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to clear ticket chat history:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to clear chat history' },
+      { success: false, error: (error instanceof Error ? error.message : String(error)) || 'Failed to clear chat history' },
       { status: 500 }
     );
   }

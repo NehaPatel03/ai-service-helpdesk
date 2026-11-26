@@ -13,8 +13,8 @@ export async function GET() {
       stats = getDashboardStats();
     }
     return NextResponse.json({ success: true, data: stats });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to get dashboard stats:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: (error instanceof Error ? error.message : String(error)) }, { status: 500 });
   }
 }

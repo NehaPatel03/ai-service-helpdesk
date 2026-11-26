@@ -11,8 +11,6 @@ Usage:
 """
 
 import argparse
-import json
-import os
 import random
 from pathlib import Path
 from typing import List, Literal
@@ -1550,7 +1548,7 @@ def generate_seed_dataset(output_dir: Path, seed: int = 42) -> None:
         if base_templates:
             base_title, base_desc, base_prio, base_res = random.choice(base_templates)
         else:
-            base_title, base_desc, base_prio, base_res = (
+            base_title, base_desc, base_prio, base_res = (  # noqa: F841 (kept for template symmetry)
                 f"Incident relating to {kb.title}",
                 f"User encounters technical disruption with {kb.title}. Error confirmed in logs.",
                 "Medium",

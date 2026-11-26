@@ -34,8 +34,19 @@ def get_genai_client() -> Optional["genai.Client"]:  # noqa: F821
 
         return genai.Client(
             api_key=settings.GEMINI_API_KEY,
-            # HttpOptions.timeout is expressed in milliseconds.
-            http_options=types.HttpOptions(timeout=int(settings.LLM_TIMEOUT_SECONDS * 1000)),
+            http_options=types.HttpOptions(
+                # HttpOptions.timeout is expressed in milliseconds.
+                timeout=int(settings.LLM_TIMEOUT_SECONDS * 1000),
+                # Exponential backoff with jitter on rate limits and transient server errors.
+                retry_options=types.HttpRetryOptions(
+                    attempts=settings.LLM_MAX_ATTEMPTS,
+                    initial_delay=1.0,
+                    max_delay=20.0,
+                    exp_base=2.0,
+                    jitter=1.0,
+                    http_status_codes=[429, 500, 502, 503, 504],
+                ),
+            ),
         )
     except Exception as e:
         logger.warning("Could not initialize Gemini client: %s", e)

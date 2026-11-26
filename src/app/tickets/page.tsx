@@ -20,6 +20,7 @@ import { Ticket, TicketStatus, TicketPriority, TicketCategory, TICKET_CATEGORIES
 import { StatusBadge, PriorityBadge, CategoryBadge } from '@/components/Badges';
 import { CreateTicketModal } from '@/components/CreateTicketModal';
 import { DatasetImportModal } from '@/components/DatasetImportModal';
+import { runAfterEffect } from '@/lib/runAfterEffect';
 
 const STATUS_TABS: { label: string; value: string; emoji: string }[] = [
   { label: 'All', value: 'All', emoji: '📁' },
@@ -63,9 +64,7 @@ export default function TicketsPage() {
     }
   };
 
-  useEffect(() => {
-    fetchTickets();
-  }, [statusFilter, priorityFilter, categoryFilter]);
+  useEffect(() => runAfterEffect(fetchTickets), [statusFilter, priorityFilter, categoryFilter]);
 
   // Debounced search trigger
   useEffect(() => {

@@ -66,6 +66,80 @@ def _fulltext_ranking(conn, query: str, filter_sql: str, filter_params: List[Any
         return [dict(r) for r in cur.fetchall()]
 
 
+def similar_to_ticket(conn, ticket_id: int, top_k: int = 4, client=None) -> Optional[List[Dict[str, Any]]]:
+    """
+    Tickets similar to an existing ticket, for the "Similar incidents" panel.
+
+    Uses the ticket's stored embedding (no Gemini call) fused with full-text search over
+    its title/description. A ticket without an embedding (e.g. just created in the UI) is
+    embedded once and saved. Returns None if the ticket does not exist.
+    """
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute("SELECT id, title, description, embedding::text AS embedding FROM tickets WHERE id = %s;", (ticket_id,))
+        current = cur.fetchone()
+    if current is None:
+        return None
+
+    vector = current["embedding"]
+    if vector is None:
+        try:
+            from app.rag.indexer import ticket_embedding_text
+
+            values = embed_text(ticket_embedding_text(current["title"], current["description"]), client=client)
+            vector = f"[{','.join(str(v) for v in values)}]"
+            with conn.cursor() as cur:
+                cur.execute("UPDATE tickets SET embedding = %s::vector WHERE id = %s;", (vector, ticket_id))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.warning("Could not embed ticket #%d for similarity: %s", ticket_id, e)
+            vector = None
+
+    filter_sql, filter_params = _ticket_filter_sql(None, ticket_id)
+    vector_ids: List[int] = []
+    if vector is not None:
+        with conn.cursor() as cur:
+            cur.execute(f"""
+                SELECT t.id FROM tickets t
+                WHERE t.embedding IS NOT NULL{filter_sql}
+                ORDER BY t.embedding <=> %s::vector ASC LIMIT %s;
+            """, [*filter_params, vector, CANDIDATE_POOL])
+            vector_ids = [int(r[0]) for r in cur.fetchall()]
+    query = f"{current['title']} {current['description']}"
+    text_ids = [int(r["id"]) for r in _fulltext_ranking(conn, query, filter_sql, filter_params)]
+
+    fused = rrf([vector_ids, text_ids])[:top_k]
+    if not fused:
+        return []
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        similarity_sql = "1.0 - (t.embedding <=> %s::vector)" if vector is not None else "NULL"
+        params: List[Any] = ([vector] if vector is not None else []) + [fused]
+        cur.execute(f"""
+            SELECT {TICKET_COLUMNS}, t.created_at,
+                   CASE WHEN t.embedding IS NULL THEN NULL ELSE {similarity_sql} END AS similarity
+            FROM tickets t WHERE t.id = ANY(%s);
+        """, params)
+        rows = {int(r["id"]): r for r in cur.fetchall()}
+
+    results = []
+    for tid in fused:
+        r = rows.get(tid)
+        if r is None:
+            continue
+        results.append({
+            "id": tid,
+            "title": r["title"],
+            "category": r["category"],
+            "priority": r["priority"],
+            "status": r["status"],
+            "resolution": r["resolution"],
+            "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            "similarity_score": round(float(r["similarity"]), 3) if r["similarity"] is not None else None,
+            "matched_by": "+".join(m for m, ids in (("vector", vector_ids), ("full_text", text_ids)) if tid in ids),
+        })
+    return results
+
+
 def search_tickets(
     conn,
     query: str,

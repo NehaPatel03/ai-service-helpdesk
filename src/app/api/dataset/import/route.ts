@@ -26,10 +26,10 @@ export async function POST(request: Request) {
       data: result,
       message: `Successfully processed ${result.totalProcessed} records. ${result.importedCount} new incidents imported, ${result.skippedCount} duplicates skipped.`
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Failed to import dataset tickets:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to import dataset tickets' },
+      { success: false, error: (error instanceof Error ? error.message : String(error)) || 'Failed to import dataset tickets' },
       { status: 500 }
     );
   }

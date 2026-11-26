@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { KnowledgeArticle, TICKET_CATEGORIES } from '@/lib/types';
 import { CategoryBadge } from '@/components/Badges';
+import { runAfterEffect } from '@/lib/runAfterEffect';
 
 const CATEGORIES = ['All', ...TICKET_CATEGORIES.filter(c => c !== 'Billing & Accounts')];
 
@@ -59,9 +60,7 @@ export default function KnowledgeBasePage() {
     }
   };
 
-  useEffect(() => {
-    fetchArticles();
-  }, [categoryFilter]);
+  useEffect(() => runAfterEffect(fetchArticles), [categoryFilter]);
 
   useEffect(() => {
     const handler = setTimeout(() => {

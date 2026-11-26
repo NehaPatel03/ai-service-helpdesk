@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query
 from psycopg2.extras import RealDictCursor
 
 from app.db.connection import get_db_connection
+from app.rag.ticket_search import similar_to_ticket
 from app.schemas import (
     AnalysisResponse,
     AnalyticsResponse,
@@ -124,7 +125,7 @@ def submit_feedback(request: FeedbackRequest):
     except Exception as e:
         conn.rollback()
         logger.error("Failed to store feedback: %s", e)
-        raise HTTPException(status_code=500, detail="Could not store feedback")
+        raise HTTPException(status_code=500, detail="Could not store feedback") from e
     finally:
         conn.close()
 
@@ -181,6 +182,21 @@ def latest_analysis(ticket_id: int = Query(..., gt=0)):
         related_ticket_details=related,
         created_at=row["created_at"].isoformat() if row["created_at"] else None,
     )
+
+
+@router.get("/tickets/{ticket_id}/similar")
+def similar_tickets(ticket_id: int, limit: int = Query(4, ge=1, le=10)):
+    """Similar historical tickets (hybrid: stored pgvector embedding + full-text, RRF)."""
+    conn = get_db_connection()
+    if conn is None:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+    try:
+        results = similar_to_ticket(conn, ticket_id, top_k=limit)
+    finally:
+        conn.close()
+    if results is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return {"ticket_id": ticket_id, "count": len(results), "results": results}
 
 
 @router.get("/analytics", response_model=AnalyticsResponse)

@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import { GoogleGenAI } from '@google/genai';
 import { Ticket, SimilarIncident } from './types';
 import { 
   getTicketById, 
@@ -154,31 +153,10 @@ export async function generateAndSaveEmbedding(ticket: Ticket): Promise<number[]
   }
 
   const textToEmbed = `Title: ${ticket.title}. Category: ${ticket.category}. Description: ${ticket.description}`;
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
-  if (apiKey) {
-    try {
-      const ai = new GoogleGenAI({ apiKey });
-      const response = await ai.models.embedContent({
-        model: 'text-embedding-004',
-        contents: textToEmbed,
-      });
-
-      const values = (response as any)?.embedding?.values;
-      if (Array.isArray(values) && values.length > 0) {
-        try {
-          saveTicketEmbedding(ticket.id, values, contentHash);
-        } catch {
-          // Ignore foreign key failures on legacy SQLite cache for PostgreSQL tickets
-        }
-        return values;
-      }
-    } catch (err: any) {
-      console.warn('Google GenAI embedding failed, using high-precision fallback vectorizer:', err?.message || err);
-    }
-  }
-
-  // Fallback to high-precision semantic feature vector
+  // Offline fallback only: real embeddings (Gemini + pgvector) are served by the AI service's
+  // /tickets/{id}/similar endpoint. This local vector needs no API calls, and every cached
+  // entry uses the same vector space.
   const fallbackVector = createDeterministicSemanticVector(textToEmbed);
   try {
     saveTicketEmbedding(ticket.id, fallbackVector, contentHash);
@@ -238,7 +216,7 @@ export async function findSimilarIncidents(
   }
 
   // Sort descending by similarity score
-  scoredList.sort((a, b) => b.similarityScore - a.similarityScore);
+  scoredList.sort((a, b) => (b.similarityScore ?? 0) - (a.similarityScore ?? 0));
 
   return scoredList.slice(0, limit);
 }

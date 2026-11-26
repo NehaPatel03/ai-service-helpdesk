@@ -13,11 +13,9 @@ Uses mocked Gemini client to verify:
 
 import json
 from unittest.mock import MagicMock
-import pytest
-from pydantic import ValidationError
 
-from app.agent.agent import run_incident_agent, generate_fallback_analysis_pydantic
-from app.agent.schemas import Analysis, ToolCallRecord, AgentExecutionTrace
+from app.agent.agent import run_incident_agent
+from app.agent.schemas import Analysis
 from app.schemas import TicketInput
 
 

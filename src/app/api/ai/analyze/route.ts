@@ -2,10 +2,14 @@ import { NextResponse } from 'next/server';
 import { getTicketById, updateTicket, findRelevantKBArticles } from '@/lib/db';
 import { isPostgresAvailable, pgGetTicketById, pgUpdateTicket, pgGetRelevantKBArticles } from '@/lib/postgres';
 import { analyzeTicketWithAI } from '@/lib/ai';
+import { rateLimit, LIMITS } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const limited = rateLimit(request, 'analyze', LIMITS.analyze);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const { ticketId } = body;
@@ -84,10 +88,10 @@ export async function POST(request: Request) {
         relevantArticles: matchedArticles
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error during AI analysis:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'AI analysis failed' },
+      { success: false, error: (error instanceof Error ? error.message : String(error)) || 'AI analysis failed' },
       { status: 500 }
     );
   }

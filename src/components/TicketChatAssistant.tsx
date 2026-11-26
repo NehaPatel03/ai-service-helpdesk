@@ -14,6 +14,7 @@ import {
   Cpu
 } from 'lucide-react';
 import { TicketChatMessage } from '@/lib/types';
+import { runAfterEffect } from '@/lib/runAfterEffect';
 
 interface TicketChatAssistantProps {
   ticketId: number;
@@ -36,6 +37,8 @@ export function TicketChatAssistant({ ticketId, ticketTitle }: TicketChatAssista
   const [error, setError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // Negative ids for optimistic messages until the server returns the saved row.
+  const tempIdRef = useRef(-1);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -56,9 +59,7 @@ export function TicketChatAssistant({ ticketId, ticketTitle }: TicketChatAssista
     }
   };
 
-  useEffect(() => {
-    fetchMessages();
-  }, [ticketId]);
+  useEffect(() => runAfterEffect(fetchMessages), [ticketId]);
 
   useEffect(() => {
     scrollToBottom();
@@ -73,7 +74,7 @@ export function TicketChatAssistant({ ticketId, ticketTitle }: TicketChatAssista
 
     // Optimistically add user message to UI
     const tempUserMsg: TicketChatMessage = {
-      id: Date.now(),
+      id: tempIdRef.current--,
       ticket_id: ticketId,
       sender: 'user',
       message: text,
@@ -101,8 +102,8 @@ export function TicketChatAssistant({ ticketId, ticketTitle }: TicketChatAssista
       } else {
         setError(data.error || 'Failed to send message');
       }
-    } catch (err: any) {
-      setError(err.message || 'Error communicating with AI assistant');
+    } catch (err) {
+      setError((err instanceof Error ? err.message : '') || 'Error communicating with AI assistant');
     } finally {
       setLoading(false);
     }

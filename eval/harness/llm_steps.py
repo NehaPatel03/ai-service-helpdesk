@@ -8,7 +8,7 @@ one retry on malformed output.
 import json
 import re
 from pathlib import Path
-from typing import Any, List, Literal, Optional, Tuple
+from typing import Any, List, Literal, Optional
 
 from google.genai import types as genai_types
 from pydantic import BaseModel, Field, ValidationError
@@ -20,6 +20,7 @@ GENERATE_PROMPT = (PROMPTS_DIR / "generate.txt").read_text(encoding="utf-8")
 JUDGE_PROMPT = (PROMPTS_DIR / "judge.txt").read_text(encoding="utf-8")
 
 MAX_EVIDENCE_CHARS = 8000
+STEP_NUMBER = re.compile(r"^\s*\d+[.)]\s*")  # strips "1. " / "2) " prefixes before renumbering
 JSON_CONFIG = genai_types.GenerateContentConfig(temperature=0.0, response_mime_type="application/json")
 
 
@@ -111,7 +112,7 @@ def judge_answer(
         description=description,
         reference_resolution=reference_resolution,
         root_cause=analysis.root_cause,
-        steps="\n".join(f"{i}. {re.sub(r'^\s*\d+[.)]\s*', '', s)}" for i, s in enumerate(steps, start=1)) or "(no steps)",
+        steps="\n".join(f"{i}. {STEP_NUMBER.sub('', s)}" for i, s in enumerate(steps, start=1)) or "(no steps)",
         evidence=(evidence or "(no evidence retrieved)")[:MAX_EVIDENCE_CHARS],
     )
     last_error = ""

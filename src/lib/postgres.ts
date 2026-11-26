@@ -74,8 +74,8 @@ export async function getPgPool(): Promise<Pool> {
 
         globalThis._pg_pool = pool;
         return pool;
-      } catch (err: any) {
-        console.error('Failed to create PostgreSQL pool:', err.message);
+      } catch (err) {
+        console.error('Failed to create PostgreSQL pool:', (err instanceof Error ? err.message : String(err)));
         throw err;
       }
     })();
@@ -123,8 +123,8 @@ export async function isPostgresAvailable(): Promise<boolean> {
     const pool = await getPgPool();
     const res = await pool.query('SELECT 1;');
     return (res.rowCount ?? 0) > 0;
-  } catch (err: any) {
-    console.warn('PostgreSQL health check failed:', err.message);
+  } catch (err) {
+    console.warn('PostgreSQL health check failed:', (err instanceof Error ? err.message : String(err)));
     return false;
   }
 }
@@ -137,7 +137,7 @@ export async function pgGetAllTickets(filters?: {
 }): Promise<Ticket[]> {
   const pool = await getPgPool();
   let query = `SELECT ${TICKET_COLUMNS} FROM tickets WHERE 1=1`;
-  const values: any[] = [];
+  const values: unknown[] = [];
   let paramIdx = 1;
 
   if (filters?.status && filters.status !== 'All') {
@@ -197,7 +197,7 @@ export async function pgUpdateTicket(
 ): Promise<Ticket | null> {
   const pool = await getPgPool();
   const setClauses: string[] = [];
-  const values: any[] = [];
+  const values: unknown[] = [];
   let paramIdx = 1;
 
   const allowedCols: (keyof Ticket)[] = [
@@ -248,7 +248,7 @@ export async function pgDeleteTicket(id: number): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
-export async function pgGetDashboardStats(): Promise<any> {
+export async function pgGetDashboardStats(): Promise<DashboardStats> {
   const pool = await getPgPool();
   const totalRes = await pool.query('SELECT COUNT(*) as count FROM tickets');
   const openRes = await pool.query("SELECT COUNT(*) as count FROM tickets WHERE status = 'Open'");
@@ -300,7 +300,7 @@ export async function pgGetRelevantKBArticles(
       FROM kb_articles
       WHERE (title ILIKE $1 OR body ILIKE $1
     `;
-    const params: any[] = [`%${query.split(' ')[0]}%`];
+    const params: unknown[] = [`%${query.split(' ')[0]}%`];
     
     if (category) {
       sql += ` OR category ILIKE $2) ORDER BY CASE WHEN category ILIKE $2 THEN 0 ELSE 1 END, id ASC LIMIT $3;`;
@@ -339,7 +339,27 @@ export async function pgGetRelevantKBArticles(
   }));
 }
 
-function mapPgTicketRow(row: any): Ticket {
+/** Row shape returned for TICKET_COLUMNS (timestamps arrive as Date from node-postgres). */
+interface PgTicketRow {
+  id: number;
+  title: string;
+  description: string;
+  priority: string;
+  category: string;
+  status: string;
+  resolution: string | null;
+  ai_summary: string | null;
+  ai_cause: string | null;
+  ai_solution: string | null;
+  ai_suggested_category: string | null;
+  ai_suggested_priority: string | null;
+  source: string | null;
+  external_id: string | null;
+  created_at: Date | string | null;
+  updated_at: Date | string | null;
+}
+
+function mapPgTicketRow(row: PgTicketRow): Ticket {
   return {
     id: row.id,
     title: row.title,
@@ -353,7 +373,7 @@ function mapPgTicketRow(row: any): Ticket {
     ai_solution: row.ai_solution,
     ai_suggested_category: row.ai_suggested_category,
     ai_suggested_priority: row.ai_suggested_priority,
-    source: row.source,
+    source: row.source ?? undefined,
     external_id: row.external_id,
     created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
     updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString()

@@ -17,12 +17,11 @@ Usage:
 
 import argparse
 import json
-import os
 import re
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 
 
 def extract_summary_and_tags(title: str, body: str, category: str) -> tuple[str, str]:
@@ -219,8 +218,8 @@ def load_seed_postgres(
     if own_conn:
         try:
             import psycopg2
-        except ImportError:
-            raise ImportError("psycopg2-binary is required for PostgreSQL loading. Run: pip install psycopg2-binary")
+        except ImportError as e:
+            raise ImportError("psycopg2-binary is required for PostgreSQL loading. Run: pip install psycopg2-binary") from e
         conn = psycopg2.connect(db_url)
 
     kb_records = _read_jsonl(kb_path)

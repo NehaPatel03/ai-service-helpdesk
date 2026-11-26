@@ -29,6 +29,7 @@ import { StatusBadge, PriorityBadge, CategoryBadge } from '@/components/Badges';
 import { SimilarIncidentsSection } from '@/components/SimilarIncidentsSection';
 import { TicketChatAssistant } from '@/components/TicketChatAssistant';
 import { AgentInsights, ConfidenceBadge } from '@/components/AgentInsights';
+import { runAfterEffect } from '@/lib/runAfterEffect';
 
 const ALL_STATUSES: TicketStatus[] = ['Open', 'In Progress', 'Resolved', 'Closed'];
 const ALL_PRIORITIES: TicketPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
@@ -139,9 +140,7 @@ export default function TicketDetailPage() {
     }
   };
 
-  useEffect(() => {
-    fetchTicket();
-  }, [id]);
+  useEffect(() => runAfterEffect(fetchTicket), [id]);
 
   // Handle AI analysis trigger
   const handleAnalyzeWithAI = async () => {

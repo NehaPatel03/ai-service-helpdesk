@@ -227,7 +227,7 @@ def write_review_csv(rows: List[Dict[str, Any]], v1: Dict[int, Dict[str, Any]], 
 
 def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
     with open(path, encoding="utf-8") as f:
-        return [json.loads(l) for l in f if l.strip()]
+        return [json.loads(line) for line in f if line.strip()]
 
 
 def main(argv=None) -> int:

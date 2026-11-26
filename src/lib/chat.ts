@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { TicketChatMessage, Ticket } from './types';
+import { TicketChatMessage, Ticket, KnowledgeArticle, SimilarIncident } from './types';
 import { 
   getTicketById, 
   getTicketMessages, 
@@ -86,8 +86,8 @@ async function callGeminiChat(
   ticket: Ticket,
   history: TicketChatMessage[],
   newMessage: string,
-  relevantArticles: any[],
-  similarIncidents: any[]
+  relevantArticles: KnowledgeArticle[],
+  similarIncidents: SimilarIncident[]
 ): Promise<string> {
   const ai = new GoogleGenAI({ apiKey });
 
@@ -96,7 +96,7 @@ async function callGeminiChat(
     : 'None currently matched.';
 
   const similarContext = similarIncidents.length > 0
-    ? similarIncidents.map(s => `- [Incident #${s.id} (${s.similarityScore}% match)] "${s.title}" (Status: ${s.status}). Resolution notes: ${s.resolution || 'None recorded'}`).join('\n')
+    ? similarIncidents.map(s => `- [Incident #${s.id} (${s.similarityScore == null ? 'keyword' : `${s.similarityScore}%`} match)] "${s.title}" (Status: ${s.status}). Resolution notes: ${s.resolution || 'None recorded'}`).join('\n')
     : 'No prior similar incidents.';
 
   const systemPrompt = `You are the DigiPlus Senior IT Service Desk AI Assistant.
@@ -127,7 +127,7 @@ ${similarContext}
 6. Use markdown formatting with bolding, numbered steps, or code formatting where helpful.`;
 
   // Format contents for Gemini
-  const contents: any[] = [];
+  const contents: { role: 'user' | 'model'; parts: { text: string }[] }[] = [];
   contents.push({ role: 'user', parts: [{ text: systemPrompt }] });
   contents.push({ role: 'model', parts: [{ text: `Understood. I am ready to assist you with Ticket #${ticket.id}: "${ticket.title}". What would you like to know?` }] });
 
@@ -174,8 +174,8 @@ function generateIntelligentChatFallback(
   ticket: Ticket,
   query: string,
   history: TicketChatMessage[],
-  relevantArticles: any[],
-  similarIncidents: any[]
+  relevantArticles: KnowledgeArticle[],
+  similarIncidents: SimilarIncident[]
 ): string {
   const q = query.toLowerCase();
   const title = ticket.title;

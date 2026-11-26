@@ -2,8 +2,7 @@
 Unit Tests for Knowledge Base Chunker.
 """
 
-import pytest
-from app.rag.chunker import chunk_article, estimate_tokens, KBChunk
+from app.rag.chunker import chunk_article
 
 
 def test_empty_content_returns_empty_list():

@@ -12,7 +12,6 @@ from psycopg2.extras import RealDictCursor
 
 from app.config import settings
 from app.rag.embeddings import embed_text
-from app.db.connection import get_db_connection
 
 logger = logging.getLogger(__name__)
 
