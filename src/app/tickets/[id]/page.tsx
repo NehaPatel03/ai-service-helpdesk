@@ -28,6 +28,7 @@ import { Ticket, TicketStatus, TicketPriority, TicketCategory, KnowledgeArticle,
 import { StatusBadge, PriorityBadge, CategoryBadge } from '@/components/Badges';
 import { SimilarIncidentsSection } from '@/components/SimilarIncidentsSection';
 import { TicketChatAssistant } from '@/components/TicketChatAssistant';
+import { AgentInsights, ConfidenceBadge } from '@/components/AgentInsights';
 
 const ALL_STATUSES: TicketStatus[] = ['Open', 'In Progress', 'Resolved', 'Closed'];
 const ALL_PRIORITIES: TicketPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
@@ -49,6 +50,7 @@ export default function TicketDetailPage() {
 
   // AI & KB state
   const [aiResult, setAiResult] = useState<AIAnalysisResult | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [relevantArticles, setRelevantArticles] = useState<KnowledgeArticle[]>([]);
   const [expandedArticleId, setExpandedArticleId] = useState<number | null>(null);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
@@ -74,8 +76,9 @@ export default function TicketDetailPage() {
         setResolutionText(t.resolution || '');
 
         // If ticket already has AI analysis stored
+        let stored: AIAnalysisResult | null = null;
         if (t.ai_summary) {
-          setAiResult({
+          stored = {
             summary: t.ai_summary,
             suggestedCategory: (t.ai_suggested_category as TicketCategory) || t.category,
             suggestedPriority: (t.ai_suggested_priority as TicketPriority) || t.priority,
@@ -83,8 +86,10 @@ export default function TicketDetailPage() {
             suggestedSolution: t.ai_solution || '',
             relevantArticleIds: [],
             keyTroubleshootingSteps: t.ai_solution ? t.ai_solution.split('\n').filter(Boolean) : []
-          });
+          };
+          setAiResult(stored);
         }
+        loadLatestAgentAnalysis(t, stored);
 
         // Fetch relevant KB articles
         fetchRelevantArticles(t.title, t.description, t.category);
@@ -93,6 +98,27 @@ export default function TicketDetailPage() {
       console.error('Failed to load ticket:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** Restores the agent's structured output, citations and trace after a page reload. */
+  const loadLatestAgentAnalysis = async (t: Ticket, stored: AIAnalysisResult | null) => {
+    try {
+      const res = await fetch(`/api/tickets/${t.id}/analysis`);
+      if (!res.ok) return; // 404 = never analysed by the agent; 503 = AI service offline
+      const data = await res.json();
+      if (data.success && data.data) {
+        // Keep the stored summary/classification; take structured fields from the agent run.
+        const latest: AIAnalysisResult = data.data;
+        setAiResult({
+          ...latest,
+          summary: stored?.summary || latest.summary,
+          suggestedCategory: stored?.suggestedCategory || t.category,
+          suggestedPriority: stored?.suggestedPriority || t.priority,
+        });
+      }
+    } catch (err) {
+      console.warn('Could not load latest agent analysis:', err);
     }
   };
 
@@ -122,6 +148,7 @@ export default function TicketDetailPage() {
     if (!ticket) return;
     try {
       setAnalyzing(true);
+      setAnalysisError(null);
       const res = await fetch('/api/ai/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -137,10 +164,10 @@ export default function TicketDetailPage() {
         }
         showToast('AI Analysis completed successfully! 🤖⚡');
       } else {
-        alert(data.error || 'Failed to complete AI analysis');
+        setAnalysisError(data.error || 'Failed to complete AI analysis');
       }
-    } catch (err: any) {
-      alert(err.message || 'Error running AI analysis');
+    } catch (err) {
+      setAnalysisError(err instanceof Error ? err.message : 'Error running AI analysis');
     } finally {
       setAnalyzing(false);
     }
@@ -382,6 +409,15 @@ export default function TicketDetailPage() {
               </button>
             </div>
 
+            {analysisError && !analyzing && (
+              <div role="alert" className="p-3 rounded-2xl bg-rose-950/40 border border-rose-800/50 text-xs text-rose-200 flex items-start justify-between gap-3">
+                <span>Analysis failed: {analysisError}</span>
+                <button onClick={handleAnalyzeWithAI} className="shrink-0 font-semibold text-rose-300 hover:text-white hover:underline">
+                  Retry
+                </button>
+              </div>
+            )}
+
             {/* AI Output Content */}
             {analyzing ? (
               <div className="py-12 text-center space-y-3 bg-slate-950/60 rounded-2xl border border-indigo-900/40">
@@ -437,9 +473,12 @@ export default function TicketDetailPage() {
 
                 {/* Root Cause */}
                 <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-1">
-                  <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                    <ShieldAlert className="w-3 h-3" /> Possible Root Cause 🔍
-                  </span>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
+                      <ShieldAlert className="w-3 h-3" /> Possible Root Cause 🔍
+                    </span>
+                    <ConfidenceBadge confidence={aiResult.confidence} />
+                  </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     {aiResult.possibleCause}
                   </p>
@@ -459,10 +498,20 @@ export default function TicketDetailPage() {
                       <span>Use as Resolution</span>
                     </button>
                   </div>
-                  <div className="text-xs text-slate-200 leading-relaxed font-mono whitespace-pre-wrap bg-slate-900/70 p-3 rounded-xl border border-slate-800">
-                    {aiResult.suggestedSolution}
-                  </div>
+                  {aiResult.suggested_steps && aiResult.suggested_steps.length > 0 ? (
+                    <ol className="list-decimal list-inside space-y-1.5 text-xs text-slate-200 leading-relaxed bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+                      {aiResult.suggested_steps.map((step, i) => (
+                        <li key={i}>{step.replace(/^\s*\d+[.)]\s*/, '')}</li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <div className="text-xs text-slate-200 leading-relaxed font-mono whitespace-pre-wrap bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+                      {aiResult.suggestedSolution}
+                    </div>
+                  )}
                 </div>
+
+                <AgentInsights analysis={aiResult} />
               </div>
             ) : (
               <div className="py-12 text-center space-y-3 bg-slate-950/40 rounded-2xl border border-slate-800/80">

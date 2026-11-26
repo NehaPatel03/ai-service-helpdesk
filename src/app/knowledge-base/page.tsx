@@ -24,8 +24,21 @@ export default function KnowledgeBasePage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  // `?article=<id>` (linked from AI analysis citations) opens that runbook. Read once on the
+  // client; the list is still loading during hydration, so server and client markup match.
+  const [focusId] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const id = Number(new URLSearchParams(window.location.search).get('article'));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  });
+  const [expandedId, setExpandedId] = useState<number | null>(focusId);
   const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (focusId && !loading) {
+      document.getElementById(`kb-${focusId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [focusId, loading]);
 
   const fetchArticles = async () => {
     try {
@@ -134,7 +147,8 @@ export default function KnowledgeBasePage() {
             return (
               <div
                 key={article.id}
-                className="bg-slate-900/90 border border-slate-800 hover:border-cyan-500/40 rounded-2xl overflow-hidden transition-all shadow-md"
+                id={`kb-${article.id}`}
+                className={`bg-slate-900/90 border ${focusId === article.id ? 'border-cyan-500/60' : 'border-slate-800'} hover:border-cyan-500/40 rounded-2xl overflow-hidden transition-all shadow-md scroll-mt-24`}
               >
                 <div
                   onClick={() => setExpandedId(isExpanded ? null : article.id)}

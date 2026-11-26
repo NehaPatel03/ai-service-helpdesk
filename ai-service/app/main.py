@@ -18,6 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.db.connection import check_db_health, get_all_kb_articles, get_db_connection
 from app.agent.agent import run_incident_agent
+from app.insights import build_trace, cited_details
+from app.insights import router as insights_router
 from app.rag.pipeline import retrieve_relevant_chunks
 from app.rag.indexer import index_all_articles, index_tickets
 from app.schemas import (
@@ -51,6 +53,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(insights_router)
+
 
 @app.get("/")
 async def root():
@@ -66,6 +70,9 @@ async def root():
             "search": "/search",
             "analyze_ticket": "/analyze-ticket (POST)",
             "index_kb": "/index (POST)",
+            "feedback": "/feedback (POST)",
+            "latest_analysis": "/analyses/latest?ticket_id=N",
+            "analytics": "/analytics",
         },
         "frontend": "http://localhost:3000",
     }
@@ -99,6 +106,9 @@ async def analyze_ticket(request: AnalyzeTicketRequest):
     try:
         analysis, trace = run_incident_agent(ticket)
 
+        tool_calls = [c.model_dump() for c in trace.tool_calls]
+        kb_details, related_details = cited_details(tool_calls, analysis.kb_sources, analysis.related_ticket_ids)
+
         # Build clean numbered remediation guide
         steps_text = "\n".join(f"{i+1}. {s}" for i, s in enumerate(analysis.suggested_steps))
         if not steps_text:
@@ -122,6 +132,13 @@ async def analyze_ticket(request: AnalyzeTicketRequest):
             grounding_valid=trace.grounding.is_valid,
             agent_run_id=trace.agent_run_id,
             valid_schema=trace.valid_schema,
+            status=trace.status,
+            latency_ms=trace.latency_ms,
+            tokens_in=trace.tokens_in,
+            tokens_out=trace.tokens_out,
+            trace=build_trace(tool_calls),
+            kb_source_details=kb_details,
+            related_ticket_details=related_details,
         )
     except Exception as e:
         logger.error("Error running Phase 3 incident agent: %s", e, exc_info=True)

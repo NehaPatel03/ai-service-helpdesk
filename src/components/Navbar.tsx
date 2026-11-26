@@ -7,8 +7,9 @@ import {
   Bot, 
   LayoutDashboard, 
   Ticket as TicketIcon, 
-  BookOpen, 
-  PlusCircle, 
+  BookOpen,
+  BarChart3,
+  PlusCircle,
   Sparkles,
   Menu,
   X
@@ -24,6 +25,7 @@ export function Navbar() {
     { href: '/', label: 'Dashboard', icon: LayoutDashboard, emoji: '📊' },
     { href: '/tickets', label: 'Tickets', icon: TicketIcon, emoji: '🎫' },
     { href: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen, emoji: '🧠' },
+    { href: '/analytics', label: 'AI Analytics', icon: BarChart3, emoji: '📈' },
   ];
 
   return (
@@ -49,7 +51,7 @@ export function Navbar() {
             </div>
 
             {/* Desktop Navigation */}
-            <nav className="hidden md:flex items-center gap-1 bg-slate-900/60 p-1.5 rounded-xl border border-slate-800/80">
+            <nav className="hidden lg:flex items-center gap-1 bg-slate-900/60 p-1.5 rounded-xl border border-slate-800/80">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 const Icon = link.icon;
@@ -71,7 +73,7 @@ export function Navbar() {
             </nav>
 
             {/* Quick Actions */}
-            <div className="hidden md:flex items-center gap-3">
+            <div className="hidden lg:flex items-center gap-3">
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
                 <Sparkles className="w-3.5 h-3.5 animate-pulse" />
                 <span>AI Engine Active 🤖</span>
@@ -87,7 +89,7 @@ export function Navbar() {
             </div>
 
             {/* Mobile menu trigger */}
-            <div className="flex md:hidden items-center gap-2">
+            <div className="flex lg:hidden items-center gap-2">
               <button
                 onClick={() => setIsModalOpen(true)}
                 className="p-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold"
@@ -106,7 +108,7 @@ export function Navbar() {
 
         {/* Mobile Navigation Dropdown */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-800 bg-slate-900/95 px-4 pt-2 pb-4 space-y-2">
+          <div className="lg:hidden border-t border-slate-800 bg-slate-900/95 px-4 pt-2 pb-4 space-y-2">
             {navLinks.map((link) => {
               const isActive = pathname === link.href;
               return (
