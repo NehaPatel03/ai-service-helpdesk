@@ -1,14 +1,27 @@
 export type TicketStatus = 'Open' | 'In Progress' | 'Resolved' | 'Closed';
 export type TicketPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
-export type TicketCategory = 
-  | 'Hardware' 
-  | 'Software' 
-  | 'Network' 
-  | 'Access & Security' 
-  | 'Email & Communication' 
-  | 'Cloud & Infrastructure'
-  | 'Billing & Accounts' 
-  | 'Other';
+/**
+ * Ticket / KB categories. The first group is the original app taxonomy; the second
+ * group covers the Phase 0 seed dataset categories (network, email and hardware map
+ * onto existing labels). Keep in sync with SEED_CATEGORY_LABELS in scripts/load_seed.py.
+ */
+export const TICKET_CATEGORIES = [
+  'Hardware',
+  'Software',
+  'Network',
+  'Access & Security',
+  'Email & Communication',
+  'Cloud & Infrastructure',
+  'Billing & Accounts',
+  'VPN & Access',
+  'Software Installation',
+  'Account & Password',
+  'Database',
+  'Performance',
+  'Other',
+] as const;
+
+export type TicketCategory = (typeof TICKET_CATEGORIES)[number];
 
 export interface Ticket {
   id: number;

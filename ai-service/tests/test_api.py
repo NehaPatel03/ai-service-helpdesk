@@ -97,12 +97,30 @@ def test_search_endpoint():
     assert "count" in data
     assert "results" in data
     assert isinstance(data["results"], list)
-    if data["results"]:
-        first = data["results"][0]
-        assert "article_id" in first
-        assert "title" in first
-        assert "content" in first
-        assert "score" in first
+    # Offline (no DB): the endpoint must degrade to an empty, well-formed response
+    assert data["count"] == len(data["results"])
+    assert data["retrieval_mode"] in ("vector", "fulltext", "hybrid")
+
+
+def test_search_endpoint_mode_override():
+    """GET /search honours explicit mode/rerank overrides."""
+    response = client.get("/search?query=vpn%20timeout&mode=vector&rerank=false")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["retrieval_mode"] == "vector"
+    assert data["use_hybrid"] is False
+    assert data["use_rerank"] is False
+    assert client.get("/search?query=vpn&mode=bogus").status_code == 422
+
+
+@pytest.mark.integration
+def test_search_endpoint_live_returns_cited_chunks():
+    """Live: /search returns chunks with article ids and scores."""
+    data = client.get("/search?query=VPN%20client%20times%20out%20connecting%20to%20gateway&top_k=3").json()
+    assert data["count"] > 0
+    first = data["results"][0]
+    assert isinstance(first["article_id"], int)
+    assert isinstance(first["score"], float)
 
 
 def test_search_endpoint_validation():

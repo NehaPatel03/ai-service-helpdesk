@@ -40,17 +40,10 @@ def test_subsequent_rolling_summary_composition():
     assert "Stale client DNS records" in summary
 
 
-def test_memory_persistence_and_retrieval():
-    """Verify conversation memory updates and persists in PostgreSQL."""
-    test_ticket_id = 1
-    test_summary = "Test memory snapshot: verified PgBouncer configuration and connection limits."
-
-    # Update memory
-    success = update_ticket_memory(test_ticket_id, test_summary)
-    if success:
-        retrieved = get_ticket_memory(test_ticket_id)
-        assert retrieved is not None
-        assert "PgBouncer" in retrieved
+def test_memory_returns_false_when_db_unavailable():
+    """Offline: memory writes fail safely. Persistence SQL is covered with a fake
+    connection in test_phase3_completion.py, so this suite never writes to a real ticket."""
+    assert update_ticket_memory(1, "snapshot") is False
 
 
 def test_get_ticket_memory_nonexistent_ticket():

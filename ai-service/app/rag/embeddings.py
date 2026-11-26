@@ -7,26 +7,38 @@ Includes batching, dimension validation, retry with exponential backoff, and rat
 """
 
 import logging
+import re
 import time
 from typing import List, Optional
 from app.config import settings
+from app.llm import get_genai_client
 
 logger = logging.getLogger(__name__)
 
-# Pinned constant matching PostgreSQL schema
-EMBED_DIM: int = 768
+# Re-exported from settings so there is a single source of truth (matches vector(768)).
+EMBED_DIM: int = settings.EMBED_DIM
+
+MAX_RATE_LIMIT_WAITS = 10
+MAX_RATE_LIMIT_DELAY_SECONDS = 90.0
+
+
+def rate_limit_delay(error: Exception) -> Optional[float]:
+    """
+    Seconds to wait if `error` is a Gemini 429 / RESOURCE_EXHAUSTED, else None.
+    Uses the server's suggested retry delay when present ("retry in 42.6s" /
+    "retryDelay': '42s'"), plus a small margin, capped at MAX_RATE_LIMIT_DELAY_SECONDS.
+    """
+    text = str(error)
+    if "429" not in text and "RESOURCE_EXHAUSTED" not in text:
+        return None
+    match = re.search(r"retry in ([\d.]+)s", text) or re.search(r"retryDelay'?:\s*'(\d+)s", text)
+    suggested = float(match.group(1)) if match else 30.0
+    return min(suggested + 2.0, MAX_RATE_LIMIT_DELAY_SECONDS)
 
 
 def get_gemini_client():
     """Initializes and returns the official Gemini client if API key is present."""
-    if not settings.GEMINI_API_KEY:
-        return None
-    try:
-        from google import genai
-        return genai.Client(api_key=settings.GEMINI_API_KEY)
-    except Exception as e:
-        logger.warning("Could not initialize Gemini client for embeddings: %s", e)
-        return None
+    return get_genai_client()
 
 
 def embed_text(
@@ -104,8 +116,11 @@ def embed_texts(
         batch = [t.strip() if t and t.strip() else " " for t in texts[i : i + batch_size]]
         delay = initial_delay
         success = False
+        attempt = 0
+        rate_limit_waits = 0
 
-        for attempt in range(1, max_retries + 1):
+        while attempt < max_retries:
+            attempt += 1
             try:
                 response = gemini_client.models.embed_content(
                     model=target_model,
@@ -134,14 +149,23 @@ def embed_texts(
                 break
 
             except Exception as e:
+                rate_limit_wait = rate_limit_delay(e)
                 logger.warning(
                     "Embedding attempt %d/%d for batch [%d:%d] failed: %s",
                     attempt,
                     max_retries,
                     i,
                     i + len(batch),
-                    e,
+                    str(e)[:200],
                 )
+                # Rate limits (429) don't consume the retry budget: wait as long as
+                # the API asks (bounded), up to MAX_RATE_LIMIT_WAITS times per batch.
+                if rate_limit_wait is not None and rate_limit_waits < MAX_RATE_LIMIT_WAITS:
+                    rate_limit_waits += 1
+                    attempt -= 1
+                    logger.info("Rate limited; waiting %.0fs before retrying", rate_limit_wait)
+                    time.sleep(rate_limit_wait)
+                    continue
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"Failed to generate embeddings after {max_retries} attempts: {e}"

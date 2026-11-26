@@ -282,7 +282,12 @@ def test_pydantic_validation_retry_success():
 
     assert trace.status == "success"
     assert trace.valid_schema is True
+    assert trace.schema_retried is True
+    assert trace.used_fallback is False
     assert analysis.confidence == "high"
+    # Both the failed attempt and the retry are counted
+    assert trace.tokens_in == 300
+    assert trace.tokens_out == 180
 
 
 def test_pydantic_validation_retry_failure():

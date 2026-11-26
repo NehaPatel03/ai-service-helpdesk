@@ -11,17 +11,15 @@ Provides endpoints for:
 import json
 import logging
 import re
-from typing import List, Optional
+from typing import List, Literal, Optional
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from google import genai
-from google.genai import types as genai_types
 
 from app.config import settings
 from app.db.connection import check_db_health, get_all_kb_articles, get_db_connection
 from app.agent.agent import run_incident_agent
 from app.rag.pipeline import retrieve_relevant_chunks
-from app.rag.indexer import index_all_articles
+from app.rag.indexer import index_all_articles, index_tickets
 from app.schemas import (
     AnalysisResponse,
     AnalyzeTicketRequest,
@@ -122,6 +120,8 @@ async def analyze_ticket(request: AnalyzeTicketRequest):
             kb_sources=analysis.kb_sources,
             steps_count=trace.steps_count,
             grounding_valid=trace.grounding.is_valid,
+            agent_run_id=trace.agent_run_id,
+            valid_schema=trace.valid_schema,
         )
     except Exception as e:
         logger.error("Error running Phase 3 incident agent: %s", e, exc_info=True)
@@ -129,7 +129,7 @@ async def analyze_ticket(request: AnalyzeTicketRequest):
 
 
 def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
-    """Heuristic fallback analysis ensuring 100% reliable responses without external API dependencies."""
+    """Keyword heuristic used only if the agent itself raises. Cites no sources (nothing was retrieved)."""
     title_lower = f"{ticket.title} {ticket.description}".lower()
 
     if "vpn" in title_lower or "anyconnect" in title_lower or "globalprotect" in title_lower:
@@ -139,13 +139,13 @@ def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
             suggestedPriority="High",
             possibleCause="SSL tunnel handshake timeout, MTU fragmentation mismatch, or stale client authentication tokens.",
             suggestedSolution="1. Verify client reachability to gateway on port 443\n2. Clear saved credentials in VPN preferences\n3. Disable IPv6 binding and adjust MTU to 1360",
-            relevantArticleIds=[11, 5, 12],
+            relevantArticleIds=[],
             keyTroubleshootingSteps=[
                 "Check %LOCALAPPDATA%\\Palo Alto Networks\\GlobalProtect\\PanGPS.log",
                 "Disable IPv6 on active Wi-Fi adapter via PowerShell",
                 "Switch client gateway selection to secondary failover gateway"
             ],
-            confidence="high",
+            confidence="low",
             engine="heuristic_fallback",
         )
     elif "postgres" in title_lower or "rds" in title_lower or "connection pool" in title_lower or "deadlock" in title_lower:
@@ -155,13 +155,13 @@ def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
             suggestedPriority="Urgent",
             possibleCause="Connection pool exhaustion (max_connections reached) caused by unindexed long-running queries or connection leaks.",
             suggestedSolution="1. Inspect active transactions via pg_stat_activity\n2. Terminate blocking backend queries with pg_terminate_backend\n3. Configure PgBouncer pool multiplexing and verify application connection pooling",
-            relevantArticleIds=[31, 35],
+            relevantArticleIds=[],
             keyTroubleshootingSteps=[
                 "Query pg_stat_activity for queries running longer than 60 seconds",
                 "Kill locking long-running transactions via pg_terminate_backend",
                 "Check CloudWatch DatabaseConnections metric over the past 2 hours"
             ],
-            confidence="high",
+            confidence="low",
             engine="heuristic_fallback",
         )
     elif "dns" in title_lower or "nxdomain" in title_lower or "servfail" in title_lower:
@@ -171,13 +171,13 @@ def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
             suggestedPriority="High",
             possibleCause="Internal DNS forwarder timeout, cache corruption, or root hints reachability failure.",
             suggestedSolution="1. Verify DNS resolver responds on UDP port 53\n2. Flush resolver cache on server and client\n3. Restart DNS server service and verify forward lookup zones",
-            relevantArticleIds=[3, 1],
+            relevantArticleIds=[],
             keyTroubleshootingSteps=[
                 "Execute nslookup against authoritative domain controller",
                 "Flush client DNS cache via ipconfig /flushdns",
                 "Restart named or Windows DNS server service"
             ],
-            confidence="high",
+            confidence="low",
             engine="heuristic_fallback",
         )
     elif "lockout" in title_lower or "badpwdcount" in title_lower or "password" in title_lower:
@@ -187,13 +187,13 @@ def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
             suggestedPriority="Medium",
             possibleCause="Active Directory BadPwdCount loop triggered by mobile device Wi-Fi profile or legacy scheduled task.",
             suggestedSolution="1. Check Security Event ID 4740 on PDC for caller computer\n2. Clear stored stale credentials in Windows Credential Manager\n3. Unlock account via Unlock-ADAccount",
-            relevantArticleIds=[26, 27],
+            relevantArticleIds=[],
             keyTroubleshootingSteps=[
                 "Query PDC Security log for Event ID 4740",
                 "Purge cached network credentials on caller device",
                 "Unlock account in Active Directory Users and Computers"
             ],
-            confidence="high",
+            confidence="low",
             engine="heuristic_fallback",
         )
     else:
@@ -203,13 +203,13 @@ def generate_fallback_analysis(ticket: TicketInput) -> AnalysisResponse:
             suggestedPriority=ticket.priority,
             possibleCause="Service configuration mismatch, process termination, or network resource constraint.",
             suggestedSolution="1. Check service diagnostic logs\n2. Verify resource consumption (CPU/Memory/Disk)\n3. Restart affected service and confirm operational status",
-            relevantArticleIds=[1, 21, 36],
+            relevantArticleIds=[],
             keyTroubleshootingSteps=[
                 "Inspect error logs in system event viewer or container stdout",
                 "Confirm network reachability and authorization permissions",
                 "Apply standard remediation runbook and verify resolution"
             ],
-            confidence="medium",
+            confidence="low",
             engine="heuristic_fallback",
         )
 
@@ -219,16 +219,22 @@ async def search(
     query: str = Query(..., min_length=2, description="Search query string"),
     category: Optional[str] = Query(None, description="Optional category filter"),
     top_k: int = Query(5, ge=1, le=20, description="Number of results to return"),
+    mode: Optional[Literal["vector", "fulltext", "hybrid"]] = Query(None, description="Retrieval mode override"),
+    rerank: Optional[bool] = Query(None, description="Override USE_RERANK"),
 ):
     """
-    Search across knowledge-base runbooks using Hybrid RAG (pgvector + full-text + RRF + Gemini rerank).
+    Search knowledge-base runbooks (default: pgvector + full-text fused with RRF, then Gemini rerank).
     """
-    logger.info("Search requested: query='%s', category=%s, top_k=%d", query, category, top_k)
+    logger.info("Search requested: query='%s', category=%s, top_k=%d, mode=%s, rerank=%s", query, category, top_k, mode, rerank)
 
+    effective_mode = mode or settings.retrieval_mode
+    effective_rerank = settings.USE_RERANK if rerank is None else rerank
     candidates = retrieve_relevant_chunks(
         query=query,
         category=category,
         top_k=top_k,
+        mode=effective_mode,
+        use_rerank=effective_rerank,
     )
 
     results: List[SearchResultItem] = [
@@ -252,8 +258,9 @@ async def search(
         category=category,
         count=len(results),
         results=results,
-        use_hybrid=settings.USE_HYBRID,
-        use_rerank=settings.USE_RERANK,
+        use_hybrid=effective_mode == "hybrid",
+        use_rerank=effective_rerank,
+        retrieval_mode=effective_mode,
     )
 
 
@@ -276,17 +283,18 @@ async def index_data(request: IndexRequest):
 
     try:
         index_result = index_all_articles(conn=conn)
-
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM tickets;")
-            ticket_count = cur.fetchone()[0]
+        ticket_result = index_tickets(conn=conn, only_missing=not request.reindex_all)
+        ticket_count = ticket_result["tickets_indexed"]
 
         return IndexResponse(
             success=True,
             articles_indexed=index_result["articles_indexed"],
             chunks_created=index_result["chunks_created"],
             tickets_indexed=ticket_count,
-            message=f"Successfully indexed {index_result['articles_indexed']} articles into {index_result['chunks_created']} chunks in {index_result['duration_seconds']}s.",
+            message=(
+                f"Indexed {index_result['articles_indexed']} articles into {index_result['chunks_created']} chunks "
+                f"and embedded {ticket_count} tickets in {index_result['duration_seconds'] + ticket_result['duration_seconds']:.2f}s."
+            ),
         )
     except Exception as e:
         logger.error("Error during indexing: %s", e)

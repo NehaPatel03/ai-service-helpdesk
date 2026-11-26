@@ -1,17 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
-import { Ticket, AIAnalysisResult, KnowledgeArticle } from './types';
+import { Ticket, AIAnalysisResult, KnowledgeArticle, TICKET_CATEGORIES } from './types';
 import { getAllKBArticles } from './db';
 
-const VALID_CATEGORIES = [
-  'Hardware',
-  'Software',
-  'Network',
-  'Access & Security',
-  'Email & Communication',
-  'Cloud & Infrastructure',
-  'Billing & Accounts',
-  'Other'
-] as const;
+const VALID_CATEGORIES = TICKET_CATEGORIES;
 
 const VALID_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 
@@ -40,7 +31,7 @@ Ticket to Analyze:
 Respond ONLY with valid JSON conforming to this exact structure:
 {
   "summary": "A clear, professional 1-2 sentence summary of the incident",
-  "suggestedCategory": "One of: Hardware, Software, Network, Access & Security, Email & Communication, Cloud & Infrastructure, Billing & Accounts, Other",
+  "suggestedCategory": "One of: ${TICKET_CATEGORIES.join(', ')}",
   "suggestedPriority": "One of: Low, Medium, High, Urgent",
   "possibleCause": "Detailed technical root cause explanation",
   "suggestedSolution": "Numbered step-by-step actionable guide to resolve the issue",

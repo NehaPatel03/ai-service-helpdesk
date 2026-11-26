@@ -47,18 +47,18 @@ def test_search_kb_empty_query():
     assert search_kb("   ") == []
 
 
+@pytest.mark.integration
 def test_search_kb_valid_query():
     """Verify search_kb executes hybrid retrieval and returns structured runbook chunks."""
-    results = search_kb("VPN gateway tunnel timeout error", category="VPN and access")
-    assert isinstance(results, list)
-    if results:
-        first = results[0]
-        assert "article_id" in first
-        assert "chunk_id" in first
-        assert "title" in first
-        assert "content" in first
-        assert "relevance_score" in first
-        assert isinstance(first["article_id"], int)
+    results = search_kb("VPN gateway tunnel timeout error")
+    assert results, "expected live hybrid retrieval to return KB chunks"
+    first = results[0]
+    assert "article_id" in first
+    assert "chunk_id" in first
+    assert "title" in first
+    assert "content" in first
+    assert "relevance_score" in first
+    assert isinstance(first["article_id"], int)
 
 
 def test_search_similar_tickets_empty_query():
@@ -67,20 +67,20 @@ def test_search_similar_tickets_empty_query():
     assert search_similar_tickets("   ") == []
 
 
+@pytest.mark.integration
 def test_search_similar_tickets_valid_query():
     """Verify search_similar_tickets executes similarity search and returns structured results."""
-    results = search_similar_tickets("connection pool exhausted", category="database")
-    assert isinstance(results, list)
-    if results:
-        first = results[0]
-        assert "ticket_id" in first
-        assert "title" in first
-        assert "category" in first
-        assert "priority" in first
-        assert "status" in first
-        assert "resolution" in first
-        assert "similarity_score" in first
-        assert isinstance(first["ticket_id"], int)
+    results = search_similar_tickets("database connection pool exhausted")
+    assert results, "expected live hybrid ticket search to return tickets"
+    first = results[0]
+    assert "ticket_id" in first
+    assert "title" in first
+    assert "category" in first
+    assert "priority" in first
+    assert "status" in first
+    assert "resolution" in first
+    assert "similarity_score" in first
+    assert isinstance(first["ticket_id"], int)
 
 
 def test_get_ticket_history_invalid_id():
@@ -98,14 +98,16 @@ def test_get_ticket_history_nonexistent_ticket():
     assert res["status"] in ["not_found", "error"]
 
 
+@pytest.mark.integration
 def test_get_ticket_history_existing_ticket():
     """Verify get_ticket_history retrieves real ticket history for an existing ticket."""
     # Find a valid ticket ID first or query ticket #1
     res = get_ticket_history(1)
-    if res["status"] == "found":
-        assert res["ticket_id"] == 1
-        assert "title" in res
-        assert "current_status" in res
-        assert "previous_summary" in res
-        assert "prior_runs" in res
-        assert isinstance(res["prior_runs"], list)
+    assert res["status"] == "found"
+    assert res["ticket_id"] == 1
+    assert "title" in res
+    assert "current_status" in res
+    assert "previous_summary" in res
+    assert "prior_runs" in res
+    assert isinstance(res["prior_runs"], list)
+    assert isinstance(res["events"], list)

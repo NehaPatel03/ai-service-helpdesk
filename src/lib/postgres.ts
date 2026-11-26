@@ -84,6 +84,40 @@ export async function getPgPool(): Promise<Pool> {
   return globalThis._pg_pool_promise;
 }
 
+/**
+ * Ticket columns returned to the app. Deliberately excludes `embedding` (768 floats per
+ * row) and `conversation_summary`, which are AI-service internals.
+ */
+const TICKET_COLUMNS = `id, title, description, priority, category, status, resolution,
+  ai_summary, ai_cause, ai_solution, ai_suggested_category, ai_suggested_priority,
+  source, external_id, created_at, updated_at`;
+
+/** Fields whose changes are written to ticket_events (read by the agent's get_ticket_history tool). */
+const TRACKED_FIELDS = ['status', 'priority', 'category', 'resolution'] as const;
+
+/**
+ * Best-effort audit trail. Never fails the user's request: if ticket_events does not
+ * exist yet (migration 003 not applied) the error is logged and ignored.
+ */
+async function recordTicketEvents(
+  pool: Pool,
+  ticketId: number,
+  events: { event_type: string; field?: string; old_value?: string | null; new_value?: string | null; comment?: string }[]
+): Promise<void> {
+  if (events.length === 0) return;
+  try {
+    for (const ev of events) {
+      await pool.query(
+        `INSERT INTO ticket_events (ticket_id, event_type, field, old_value, new_value, comment, actor)
+         VALUES ($1, $2, $3, $4, $5, $6, 'web');`,
+        [ticketId, ev.event_type, ev.field ?? null, ev.old_value ?? null, ev.new_value ?? null, ev.comment ?? null]
+      );
+    }
+  } catch (err) {
+    console.warn('Could not record ticket events:', err instanceof Error ? err.message : err);
+  }
+}
+
 export async function isPostgresAvailable(): Promise<boolean> {
   try {
     const pool = await getPgPool();
@@ -102,7 +136,7 @@ export async function pgGetAllTickets(filters?: {
   search?: string;
 }): Promise<Ticket[]> {
   const pool = await getPgPool();
-  let query = 'SELECT * FROM tickets WHERE 1=1';
+  let query = `SELECT ${TICKET_COLUMNS} FROM tickets WHERE 1=1`;
   const values: any[] = [];
   let paramIdx = 1;
 
@@ -131,7 +165,7 @@ export async function pgGetAllTickets(filters?: {
 
 export async function pgGetTicketById(id: number): Promise<Ticket | null> {
   const pool = await getPgPool();
-  const res = await pool.query('SELECT * FROM tickets WHERE id = $1;', [id]);
+  const res = await pool.query(`SELECT ${TICKET_COLUMNS} FROM tickets WHERE id = $1;`, [id]);
   if (res.rows.length === 0) return null;
   return mapPgTicketRow(res.rows[0]);
 }
@@ -149,10 +183,12 @@ export async function pgCreateTicket(data: {
   const res = await pool.query(`
     INSERT INTO tickets (title, description, priority, category, status, source)
     VALUES ($1, $2, $3, $4, 'Open', 'manual')
-    RETURNING *;
+    RETURNING ${TICKET_COLUMNS};
   `, [data.title, data.description, priority, category]);
 
-  return mapPgTicketRow(res.rows[0]);
+  const created = mapPgTicketRow(res.rows[0]);
+  await recordTicketEvents(pool, created.id, [{ event_type: 'created', field: 'status', new_value: 'Open' }]);
+  return created;
 }
 
 export async function pgUpdateTicket(
@@ -181,6 +217,8 @@ export async function pgUpdateTicket(
     return pgGetTicketById(id);
   }
 
+  const before = await pgGetTicketById(id);
+
   setClauses.push('updated_at = CURRENT_TIMESTAMP');
   values.push(id);
 
@@ -188,12 +226,20 @@ export async function pgUpdateTicket(
     UPDATE tickets
     SET ${setClauses.join(', ')}
     WHERE id = $${paramIdx}
-    RETURNING *;
+    RETURNING ${TICKET_COLUMNS};
   `;
 
   const res = await pool.query(query, values);
   if (res.rows.length === 0) return null;
-  return mapPgTicketRow(res.rows[0]);
+  const after = mapPgTicketRow(res.rows[0]);
+
+  if (before) {
+    const changes = TRACKED_FIELDS
+      .filter(f => fields[f] !== undefined && before[f] !== after[f])
+      .map(f => ({ event_type: 'field_change', field: f, old_value: before[f], new_value: after[f] }));
+    await recordTicketEvents(pool, id, changes);
+  }
+  return after;
 }
 
 export async function pgDeleteTicket(id: number): Promise<boolean> {
@@ -209,7 +255,7 @@ export async function pgGetDashboardStats(): Promise<any> {
   const inProgRes = await pool.query("SELECT COUNT(*) as count FROM tickets WHERE status = 'In Progress'");
   const resolvedRes = await pool.query("SELECT COUNT(*) as count FROM tickets WHERE status = 'Resolved'");
   const closedRes = await pool.query("SELECT COUNT(*) as count FROM tickets WHERE status = 'Closed'");
-  const recentRes = await pool.query('SELECT * FROM tickets ORDER BY id DESC LIMIT 6');
+  const recentRes = await pool.query(`SELECT ${TICKET_COLUMNS} FROM tickets ORDER BY id DESC LIMIT 6`);
   const priorityRes = await pool.query('SELECT priority, COUNT(*) as count FROM tickets GROUP BY priority');
   const categoryRes = await pool.query('SELECT category, COUNT(*) as count FROM tickets GROUP BY category');
 

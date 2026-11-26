@@ -22,7 +22,7 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 
 def extract_summary_and_tags(title: str, body: str, category: str) -> tuple[str, str]:
@@ -168,66 +168,139 @@ def load_seed_sqlite(
     }
 
 
+# Phase 0 seed categories (spec taxonomy) -> labels used by the web app.
+SEED_CATEGORY_LABELS: Dict[str, str] = {
+    "network": "Network",
+    "email": "Email & Communication",
+    "VPN and access": "VPN & Access",
+    "hardware": "Hardware",
+    "software installation": "Software Installation",
+    "account and password": "Account & Password",
+    "database": "Database",
+    "performance": "Performance",
+}
+
+SEED_SOURCE = "seed"
+
+
+def seed_kb_external_id(seed_id: int) -> str:
+    return f"seed-kb-{seed_id}"
+
+
+def seed_ticket_external_id(seed_id: int) -> str:
+    return f"seed-{seed_id}"
+
+
+def map_seed_category(category: str) -> str:
+    return SEED_CATEGORY_LABELS.get(category, category)
+
+
+def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
+    with open(path, "r", encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
 def load_seed_postgres(
-    db_url: str,
+    db_url: Optional[str],
     kb_path: Path,
     tickets_path: Path,
     golden_path: Path,
+    conn=None,
 ) -> Dict[str, Any]:
-    """Loads seed data into PostgreSQL with pgvector schema."""
+    """
+    Loads seed data into PostgreSQL WITHOUT touching existing rows.
+
+    Rows are matched on external_id ("seed-kb-<n>" for articles, "seed-<n>" for
+    tickets) and inserted with database-assigned ids, so existing tickets/articles
+    with ids 1..N are never overwritten. Re-running updates only seed rows.
+    Requires migration 003 (kb_articles.source / external_id).
+    """
+    own_conn = conn is None
+    if own_conn:
+        try:
+            import psycopg2
+        except ImportError:
+            raise ImportError("psycopg2-binary is required for PostgreSQL loading. Run: pip install psycopg2-binary")
+        conn = psycopg2.connect(db_url)
+
+    kb_records = _read_jsonl(kb_path)
+    ticket_records = _read_jsonl(tickets_path)
+    golden_records = _read_jsonl(golden_path)
+
+    golden_ids = {int(g["ticket_id"]) for g in golden_records}
+    golden_titles = {g["title"].strip().lower() for g in golden_records}
+    leaked = [t["id"] for t in ticket_records if int(t["id"]) in golden_ids or t["title"].strip().lower() in golden_titles]
+    if leaked:
+        raise ValueError(f"CRITICAL: golden-set tickets present in tickets.jsonl: {leaked[:10]}")
+
+    stats = {"kb_inserted": 0, "kb_updated": 0, "tickets_inserted": 0, "tickets_updated": 0}
     try:
-        import psycopg2
-    except ImportError:
-        raise ImportError("psycopg2-binary is required for PostgreSQL loading. Run: pip install psycopg2-binary")
+        cur = conn.cursor()
+        kb_id_map: Dict[int, int] = {}
+        for kb in kb_records:
+            ext = seed_kb_external_id(kb["id"])
+            category = map_seed_category(kb["category"])
+            cur.execute("SELECT id FROM kb_articles WHERE external_id = %s;", (ext,))
+            row = cur.fetchone()
+            if row:
+                cur.execute(
+                    "UPDATE kb_articles SET title = %s, body = %s, category = %s, source = %s WHERE id = %s;",
+                    (kb["title"], kb["body"], category, SEED_SOURCE, row[0]),
+                )
+                kb_id_map[kb["id"]] = row[0]
+                stats["kb_updated"] += 1
+            else:
+                cur.execute(
+                    "INSERT INTO kb_articles (title, body, category, source, external_id) VALUES (%s, %s, %s, %s, %s) RETURNING id;",
+                    (kb["title"], kb["body"], category, SEED_SOURCE, ext),
+                )
+                kb_id_map[kb["id"]] = cur.fetchone()[0]
+                stats["kb_inserted"] += 1
 
-    conn = psycopg2.connect(db_url)
-    cursor = conn.cursor()
+        for t in ticket_records:
+            ext = seed_ticket_external_id(t["id"])
+            category = map_seed_category(t["category"])
+            cur.execute("SELECT id FROM tickets WHERE external_id = %s AND source = %s;", (ext, SEED_SOURCE))
+            row = cur.fetchone()
+            if row:
+                cur.execute(
+                    """UPDATE tickets SET title = %s, description = %s, category = %s, priority = %s,
+                       resolution = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s;""",
+                    (t["title"], t["description"], category, t["priority"], t["resolution"], row[0]),
+                )
+                stats["tickets_updated"] += 1
+            else:
+                cur.execute(
+                    """INSERT INTO tickets (title, description, category, priority, status, resolution, source, external_id)
+                       VALUES (%s, %s, %s, %s, 'Resolved', %s, %s, %s);""",
+                    (t["title"], t["description"], category, t["priority"], t["resolution"], SEED_SOURCE, ext),
+                )
+                stats["tickets_inserted"] += 1
 
-    # Load KB Articles
-    with open(kb_path, "r", encoding="utf-8") as f:
-        kb_records = [json.loads(line) for line in f if line.strip()]
+        # Golden-set isolation: no golden ticket may exist in the searchable tickets table.
+        golden_ext = [seed_ticket_external_id(g) for g in golden_ids]
+        cur.execute(
+            "SELECT COUNT(*) FROM tickets WHERE external_id = ANY(%s) OR lower(trim(title)) = ANY(%s);",
+            (golden_ext, list(golden_titles)),
+        )
+        found_golden = cur.fetchone()[0]
+        if found_golden:
+            raise ValueError(f"CRITICAL: {found_golden} golden-set tickets found in the PostgreSQL tickets table")
 
-    for kb in kb_records:
-        cursor.execute("""
-            INSERT INTO kb_articles (id, title, body, category)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (id) DO UPDATE
-            SET title = EXCLUDED.title, body = EXCLUDED.body, category = EXCLUDED.category
-        """, (kb["id"], kb["title"], kb["body"], kb["category"]))
-
-    # Load Tickets
-    with open(tickets_path, "r", encoding="utf-8") as f:
-        ticket_records = [json.loads(line) for line in f if line.strip()]
-
-    for t in ticket_records:
-        cursor.execute("""
-            INSERT INTO tickets (id, title, description, category, priority, status, resolution)
-            VALUES (%s, %s, %s, %s, %s, 'Resolved', %s)
-            ON CONFLICT (id) DO UPDATE
-            SET title = EXCLUDED.title, description = EXCLUDED.description,
-                category = EXCLUDED.category, priority = EXCLUDED.priority,
-                status = 'Resolved', resolution = EXCLUDED.resolution
-        """, (t["id"], t["title"], t["description"], t["category"], t["priority"], t["resolution"]))
-
-    conn.commit()
-
-    # Verify Golden Set Exclusion
-    with open(golden_path, "r", encoding="utf-8") as f:
-        golden_records = [json.loads(line) for line in f if line.strip()]
-
-    golden_ids = [g["ticket_id"] for g in golden_records]
-    cursor.execute("SELECT id FROM tickets WHERE id = ANY(%s)", (golden_ids,))
-    found_golden = cursor.fetchall()
-
-    conn.close()
-
-    if found_golden:
-        raise ValueError(f"🚨 CRITICAL ERROR: Found {len(found_golden)} golden set tickets inside PostgreSQL index!")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if own_conn:
+            conn.close()
 
     return {
         "db_type": "postgres",
+        **stats,
         "total_kb": len(kb_records),
         "total_tickets": len(ticket_records),
+        "kb_id_map": kb_id_map,
         "golden_set_checked": len(golden_records),
         "golden_set_in_index": 0,
     }
@@ -237,7 +310,7 @@ def main():
     parser = argparse.ArgumentParser(description="Load seed dataset into DigiPlus database.")
     parser.add_argument("--db-type", choices=["sqlite", "postgres"], default="sqlite", help="Target database type.")
     parser.add_argument("--db-path", type=Path, default=Path("data/support_desk.db"), help="Path to SQLite database.")
-    parser.add_argument("--db-url", type=str, default=os.getenv("DATABASE_URL", ""), help="PostgreSQL connection URL.")
+    parser.add_argument("--db-url", type=str, default="", help="PostgreSQL connection URL (default: DATABASE_URL via ai-service settings).")
     parser.add_argument("--seed-dir", type=Path, default=Path("data/seed"), help="Directory containing seed JSONL files.")
     parser.add_argument("--eval-dir", type=Path, default=Path("eval"), help="Directory containing golden set.")
     args = parser.parse_args()
@@ -256,11 +329,27 @@ def main():
     if args.db_type == "sqlite":
         result = load_seed_sqlite(args.db_path, kb_path, tickets_path, golden_path)
     else:
-        if not args.db_url:
-            print("❌ Error: --db-url or DATABASE_URL must be specified for postgres.", file=sys.stderr)
-            sys.exit(1)
-        result = load_seed_postgres(args.db_url, kb_path, tickets_path, golden_path)
+        if args.db_url:
+            result = load_seed_postgres(args.db_url, kb_path, tickets_path, golden_path)
+        else:
+            # Use the AI service's connection helper: reads DATABASE_URL from .env.local
+            # and applies the same DNS fallback used for Neon.
+            sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai-service"))
+            from app.db.connection import get_db_connection
 
+            conn = get_db_connection()
+            if conn is None:
+                print("❌ Error: could not connect to PostgreSQL (set DATABASE_URL or --db-url).", file=sys.stderr)
+                sys.exit(1)
+            try:
+                result = load_seed_postgres(None, kb_path, tickets_path, golden_path, conn=conn)
+            finally:
+                conn.close()
+
+    if result["db_type"] == "postgres":
+        print(f"  • KB inserted/updated: {result['kb_inserted']}/{result['kb_updated']}")
+        print(f"  • Tickets inserted/updated: {result['tickets_inserted']}/{result['tickets_updated']}")
+        print("  • Next: python scripts/index_kb.py  (chunk + embed KB, embed tickets)")
     print("\n📊 Load Summary:")
     print(f"  • Database: {result['db_type']}")
     print(f"  • KB Articles: {result['total_kb']} loaded")

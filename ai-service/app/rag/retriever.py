@@ -6,10 +6,11 @@ using Reciprocal Rank Fusion (RRF).
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field
 from psycopg2.extras import RealDictCursor
 
+from app.config import settings
 from app.rag.embeddings import embed_text
 from app.db.connection import get_db_connection
 
@@ -30,12 +31,37 @@ class CandidateChunk(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
+# plainto_tsquery normalises text (stemming, stop words, punctuation) but ANDs every
+# term, so a natural-language sentence almost never matches a whole chunk. Swapping
+# the AND operators for OR keeps the normalisation and lets ts_rank_cd reward chunks
+# that match more of the terms. Phrase operators (<->) from hyphenated words are kept.
+# Used as a FROM item; exposes the query as `tsq.q`. (A cast cannot be applied directly
+# to a function call in FROM, hence the sub-select.)
+OR_TSQUERY_SQL = "(SELECT replace(plainto_tsquery('english', %s)::text, ' & ', ' | ')::tsquery AS q) AS tsq"
+
+
+def _kb_filter_sql(category: Optional[str], kb_source: Optional[str]) -> Tuple[str, List[Any]]:
+    """Builds optional SQL filters (category, KB source) for queries joining kb_articles a."""
+    clauses: List[str] = []
+    params: List[Any] = []
+    if category and category.strip() and category.strip() not in ("All", "Other"):
+        clauses.append("a.category ILIKE %s")
+        params.append(f"%{category.strip()}%")
+    source = kb_source if kb_source is not None else settings.KB_SOURCE_FILTER
+    if source:
+        clauses.append("a.source = %s")
+        params.append(source)
+    sql = "".join(f" AND {c}" for c in clauses)
+    return sql, params
+
+
 def search_vector(
     conn,
     query: str,
     category: Optional[str] = None,
     top_k: int = 20,
     client = None,
+    kb_source: Optional[str] = None,
 ) -> List[CandidateChunk]:
     """
     Performs dense semantic vector search in pgvector using cosine distance.
@@ -57,20 +83,20 @@ def search_vector(
     # Generate query embedding vector (768 dim)
     query_vector = embed_text(clean_query, client=client)
 
-    sql = """
+    filter_sql, filter_params = _kb_filter_sql(category, kb_source)
+    sql = f"""
         SELECT c.id as chunk_id, c.article_id, a.title as article_title, a.category,
                c.chunk_index, c.content,
                1.0 - (c.embedding <=> %s::vector) AS score
         FROM kb_chunks c
         JOIN kb_articles a ON c.article_id = a.id
-        WHERE (%s IS NULL OR a.category ILIKE %s)
+        WHERE c.embedding IS NOT NULL{filter_sql}
         ORDER BY c.embedding <=> %s::vector ASC
         LIMIT %s;
     """
-    cat_param = f"%{category.strip()}%" if category and category != "All" else None
 
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute(sql, (query_vector, cat_param, cat_param, query_vector, top_k))
+        cur.execute(sql, [query_vector, *filter_params, query_vector, top_k])
         rows = cur.fetchall()
 
     results: List[CandidateChunk] = []
@@ -96,6 +122,7 @@ def search_full_text(
     query: str,
     category: Optional[str] = None,
     top_k: int = 20,
+    kb_source: Optional[str] = None,
 ) -> List[CandidateChunk]:
     """
     Performs sparse keyword full-text search using PostgreSQL tsvector and ts_rank_cd.
@@ -113,41 +140,39 @@ def search_full_text(
     if not clean_query:
         return []
 
-    cat_param = f"%{category.strip()}%" if category and category != "All" else None
+    filter_sql, filter_params = _kb_filter_sql(category, kb_source)
 
-    # Try plainto_tsquery first (robust against special characters)
-    sql_tsquery = """
+    # OR-semantics tsquery (see OR_TSQUERY_SQL), ranked with ts_rank_cd
+    sql_tsquery = f"""
         SELECT c.id as chunk_id, c.article_id, a.title as article_title, a.category,
                c.chunk_index, c.content,
-               ts_rank_cd(c.tsv, query) AS score
+               ts_rank_cd(c.tsv, tsq.q) AS score
         FROM kb_chunks c
         JOIN kb_articles a ON c.article_id = a.id,
-             plainto_tsquery('english', %s) query
-        WHERE c.tsv @@ query
-          AND (%s IS NULL OR a.category ILIKE %s)
-        ORDER BY score DESC
+             {OR_TSQUERY_SQL}
+        WHERE c.tsv @@ tsq.q{filter_sql}
+        ORDER BY score DESC, c.id ASC
         LIMIT %s;
     """
 
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute(sql_tsquery, (clean_query, cat_param, cat_param, top_k))
+        cur.execute(sql_tsquery, [clean_query, *filter_params, top_k])
         rows = cur.fetchall()
 
-        # If plainto_tsquery returned 0 matches, fallback to ILIKE substring matching
+        # If the tsquery matched nothing (e.g. only stop words), fall back to substring matching
         if not rows:
-            fallback_sql = """
+            fallback_sql = f"""
                 SELECT c.id as chunk_id, c.article_id, a.title as article_title, a.category,
                        c.chunk_index, c.content,
                        0.1 AS score
                 FROM kb_chunks c
                 JOIN kb_articles a ON c.article_id = a.id
-                WHERE (c.content ILIKE %s OR a.title ILIKE %s)
-                  AND (%s IS NULL OR a.category ILIKE %s)
+                WHERE (c.content ILIKE %s OR a.title ILIKE %s){filter_sql}
                 ORDER BY c.id ASC
                 LIMIT %s;
             """
             search_pattern = f"%{clean_query[:50]}%"
-            cur.execute(fallback_sql, (search_pattern, search_pattern, cat_param, cat_param, top_k))
+            cur.execute(fallback_sql, [search_pattern, search_pattern, *filter_params, top_k])
             rows = cur.fetchall()
 
     results: List[CandidateChunk] = []
@@ -166,6 +191,15 @@ def search_full_text(
             )
         )
     return results
+
+
+def rrf(rankings: List[List[int]], k: int = 60) -> List[int]:
+    """Generic Reciprocal Rank Fusion over ranked id lists (best first)."""
+    scores: Dict[int, float] = {}
+    for ranking in rankings:
+        for rank, doc_id in enumerate(ranking):
+            scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (k + rank + 1)
+    return sorted(scores, key=scores.get, reverse=True)
 
 
 def reciprocal_rank_fusion(
@@ -247,6 +281,7 @@ def hybrid_search(
     top_k: int = 20,
     k_rrf: int = 60,
     client = None,
+    kb_source: Optional[str] = None,
 ) -> List[CandidateChunk]:
     """
     Executes parallel vector and full-text searches, fusing candidates with RRF.
@@ -268,12 +303,14 @@ def hybrid_search(
         category=category,
         top_k=top_k,
         client=client,
+        kb_source=kb_source,
     )
     text_candidates = search_full_text(
         conn=conn,
         query=query,
         category=category,
         top_k=top_k,
+        kb_source=kb_source,
     )
 
     fused = reciprocal_rank_fusion(

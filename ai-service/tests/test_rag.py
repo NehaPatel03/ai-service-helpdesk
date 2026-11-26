@@ -171,19 +171,29 @@ def test_feature_flags_pipeline_routing():
     mock_conn = MagicMock()
 
     with patch("app.rag.pipeline.search_full_text") as mock_ft, \
+         patch("app.rag.pipeline.search_vector") as mock_vec, \
          patch("app.rag.pipeline.hybrid_search") as mock_hybrid, \
          patch("app.rag.pipeline.rerank_candidates") as mock_rerank:
 
         mock_ft.return_value = [CandidateChunk(chunk_id=1, article_id=1, article_title="FT", category="C", content="C", score=0.5, method="full_text")]
+        mock_vec.return_value = [CandidateChunk(chunk_id=3, article_id=3, article_title="Vec", category="C", content="C", score=0.7, method="vector")]
         mock_hybrid.return_value = [CandidateChunk(chunk_id=2, article_id=2, article_title="Hyb", category="C", content="C", score=0.5, method="rrf")]
         mock_rerank.return_value = [CandidateChunk(chunk_id=2, article_id=2, article_title="Rerank", category="C", content="C", score=0.9, method="gemini_rerank")]
 
-        # Mode 1: USE_HYBRID=False, USE_RERANK=False
+        # Mode 1: USE_HYBRID=False, USE_RERANK=False -> embeddings only (spec baseline)
         res_basic = retrieve_relevant_chunks("query", use_hybrid=False, use_rerank=False, conn=mock_conn)
-        assert res_basic[0].method == "full_text"
-        mock_ft.assert_called_once()
+        assert res_basic[0].method == "vector"
+        mock_vec.assert_called_once()
+        mock_ft.assert_not_called()
         mock_hybrid.assert_not_called()
         mock_rerank.assert_not_called()
+
+        # Explicit full-text-only mode is still available
+        mock_vec.reset_mock()
+        res_ft = retrieve_relevant_chunks("query", mode="fulltext", use_rerank=False, conn=mock_conn)
+        assert res_ft[0].method == "full_text"
+        mock_ft.assert_called_once()
+        mock_vec.assert_not_called()
 
         # Mode 2: USE_HYBRID=True, USE_RERANK=False
         mock_ft.reset_mock()

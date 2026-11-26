@@ -24,23 +24,14 @@ import {
   ShieldAlert,
   FileText
 } from 'lucide-react';
-import { Ticket, TicketStatus, TicketPriority, TicketCategory, KnowledgeArticle, AIAnalysisResult } from '@/lib/types';
+import { Ticket, TicketStatus, TicketPriority, TicketCategory, KnowledgeArticle, AIAnalysisResult, TICKET_CATEGORIES } from '@/lib/types';
 import { StatusBadge, PriorityBadge, CategoryBadge } from '@/components/Badges';
 import { SimilarIncidentsSection } from '@/components/SimilarIncidentsSection';
 import { TicketChatAssistant } from '@/components/TicketChatAssistant';
 
 const ALL_STATUSES: TicketStatus[] = ['Open', 'In Progress', 'Resolved', 'Closed'];
 const ALL_PRIORITIES: TicketPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
-const ALL_CATEGORIES: TicketCategory[] = [
-  'Network',
-  'Software',
-  'Hardware',
-  'Access & Security',
-  'Email & Communication',
-  'Cloud & Infrastructure',
-  'Billing & Accounts',
-  'Other'
-];
+const ALL_CATEGORIES: readonly TicketCategory[] = TICKET_CATEGORIES;
 
 export default function TicketDetailPage() {
   const params = useParams();

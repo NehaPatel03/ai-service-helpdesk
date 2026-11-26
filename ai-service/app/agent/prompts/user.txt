@@ -1,0 +1,7 @@
+Investigate Incident Ticket #{id}:
+- Title: {title}
+- Description: {description}
+- Category: {category}
+- Priority: {priority}{memory_section}
+
+Please perform 1-2 targeted diagnostic tool queries to gather evidence, then provide your final Analysis JSON response. Do not repeat tool queries.

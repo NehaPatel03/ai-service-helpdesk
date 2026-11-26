@@ -42,9 +42,9 @@ def test_extract_tool_grounded_ids():
 
     t_ids, kb_ids = extract_tool_grounded_ids(calls)
     assert t_ids == {10, 20, 30}
-    assert 5 in kb_ids
-    assert 12 in kb_ids
-    assert 105 in kb_ids
+    # Only article ids ground kb_sources; chunk ids live in a different id space.
+    assert kb_ids == {5, 12}
+    assert 105 not in kb_ids
 
 
 def test_fully_grounded_output():

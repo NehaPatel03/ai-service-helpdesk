@@ -51,6 +51,7 @@ class AnalysisResponse(BaseModel):
     kb_sources: List[int] = Field(default_factory=list)
     steps_count: Optional[int] = None
     grounding_valid: Optional[bool] = None
+    valid_schema: Optional[bool] = None
     agent_run_id: Optional[int] = None
 
 
@@ -77,6 +78,7 @@ class SearchResponse(BaseModel):
     results: List[SearchResultItem]
     use_hybrid: bool = True
     use_rerank: bool = True
+    retrieval_mode: str = "hybrid"
 
 
 # ==============================================================================
@@ -90,5 +92,5 @@ class IndexResponse(BaseModel):
     success: bool
     articles_indexed: int
     chunks_created: int
-    tickets_indexed: int
+    tickets_indexed: int  # tickets embedded during this call
     message: str

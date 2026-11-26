@@ -6,9 +6,10 @@ import logging
 from typing import Any, Dict, List, Optional
 from psycopg2.extras import RealDictCursor
 
+from app.agent.context import current_ticket_id
 from app.db.connection import get_db_connection
-from app.rag.embeddings import embed_text
 from app.rag.pipeline import retrieve_relevant_chunks
+from app.rag.ticket_search import search_tickets
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,21 @@ TEAM_MAPPINGS: Dict[str, Dict[str, str]] = {
         "tier": "Tier 3",
         "escalation_contact": "perf-sre@digiplus.internal",
     },
+    "email": {
+        "team": "Workplace Collaboration Systems",
+        "tier": "Tier 2",
+        "escalation_contact": "collab-eng@digiplus.internal",
+    },
+    "vpn & access": {
+        "team": "Network & Remote Access Operations",
+        "tier": "Tier 2",
+        "escalation_contact": "vpn-admins@digiplus.internal",
+    },
+    "account & password": {
+        "team": "Identity & Access Management (IAM)",
+        "tier": "Tier 1",
+        "escalation_contact": "iam-triage@digiplus.internal",
+    },
     "billing & accounts": {
         "team": "Finance Systems Operations",
         "tier": "Tier 2",
@@ -89,84 +105,34 @@ def search_similar_tickets(query: str, category: Optional[str] = None) -> List[D
 
     Args:
         query: Description or keywords describing the issue symptoms.
-        category: Optional category filter (e.g. 'Network', 'Database', 'VPN and access').
+        category: Optional category filter (e.g. 'Network', 'Database', 'VPN & Access').
 
     Returns:
-        List of matching historical tickets with ticket_id, title, category, priority, resolution, and similarity score.
+        List of matching historical tickets with ticket_id, title, category, priority, status,
+        resolution, similarity_score (cosine similarity, or null for keyword-only matches),
+        rank and matched_by.
     """
     if not query or not query.strip():
         return []
 
-    query = query.strip()
     conn = get_db_connection()
     if conn is None:
         logger.warning("DB unavailable for search_similar_tickets, returning empty list")
         return []
 
-    results: List[Dict[str, Any]] = []
     try:
-        query_vector = embed_text(query)
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            if query_vector:
-                vector_str = f"[{','.join(f'{x:.6f}' for x in query_vector)}]"
-                sql = """
-                    SELECT id, title, description, category, priority, status, resolution,
-                           ROUND((1.0 - (embedding <=> %s::vector))::numeric, 3) AS similarity
-                    FROM tickets
-                    WHERE embedding IS NOT NULL
-                """
-                params = [vector_str]
-                if category and category.strip() and category.lower() != "other":
-                    sql += " AND category ILIKE %s"
-                    params.append(f"%{category.strip()}%")
-                sql += " ORDER BY embedding <=> %s::vector ASC LIMIT 5;"
-                params.append(vector_str)
-                cur.execute(sql, params)
-                rows = cur.fetchall()
-                for row in rows:
-                    results.append({
-                        "ticket_id": int(row["id"]),
-                        "title": row["title"],
-                        "description": (row["description"] or "")[:250],
-                        "category": row["category"],
-                        "priority": row["priority"],
-                        "status": row["status"],
-                        "resolution": row["resolution"] or "No resolution recorded",
-                        "similarity_score": float(row["similarity"] or 0.0),
-                    })
-
-            # If no vector results, fallback to text ILIKE query
-            if not results:
-                sql = """
-                    SELECT id, title, description, category, priority, status, resolution
-                    FROM tickets
-                    WHERE title ILIKE %s OR description ILIKE %s
-                """
-                term = f"%{query}%"
-                params = [term, term]
-                if category and category.strip() and category.lower() != "other":
-                    sql += " AND category ILIKE %s"
-                    params.append(f"%{category.strip()}%")
-                sql += " ORDER BY id DESC LIMIT 5;"
-                cur.execute(sql, params)
-                rows = cur.fetchall()
-                for row in rows:
-                    results.append({
-                        "ticket_id": int(row["id"]),
-                        "title": row["title"],
-                        "description": (row["description"] or "")[:250],
-                        "category": row["category"],
-                        "priority": row["priority"],
-                        "status": row["status"],
-                        "resolution": row["resolution"] or "No resolution recorded",
-                        "similarity_score": 0.75,
-                    })
+        return search_tickets(
+            conn,
+            query.strip(),
+            category=category,
+            top_k=5,
+            exclude_ticket_id=current_ticket_id.get(),
+        )
     except Exception as e:
         logger.error("Error executing search_similar_tickets: %s", e)
+        return []
     finally:
         conn.close()
-
-    return results
 
 
 def search_kb(query: str, category: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -205,15 +171,39 @@ def search_kb(query: str, category: Optional[str] = None) -> List[Dict[str, Any]
         return []
 
 
+def _fetch_ticket_events(cur, ticket_id: int, limit: int = 20) -> List[Dict[str, Any]]:
+    """Status changes and comments from ticket_events (empty if the table does not exist yet)."""
+    cur.execute("SAVEPOINT ticket_events_read;")
+    try:
+        cur.execute("""
+            SELECT event_type, field, old_value, new_value, comment, actor, created_at
+            FROM ticket_events
+            WHERE ticket_id = %s
+            ORDER BY created_at DESC, id DESC
+            LIMIT %s;
+        """, (ticket_id, limit))
+        events = [dict(r) for r in cur.fetchall()]
+        cur.execute("RELEASE SAVEPOINT ticket_events_read;")
+    except Exception as e:
+        cur.execute("ROLLBACK TO SAVEPOINT ticket_events_read;")
+        logger.info("ticket_events unavailable (%s); returning no events", e)
+        return []
+    for ev in events:
+        if ev.get("created_at"):
+            ev["created_at"] = str(ev["created_at"])
+    return events
+
+
 def get_ticket_history(ticket_id: int) -> Dict[str, Any]:
     """
-    Retrieve audit history, previous analysis summaries, and status records for a specific ticket.
+    Retrieve a ticket's status-change and comment history, its previous analysis summary and prior agent runs.
 
     Args:
         ticket_id: Integer identifier of the ticket.
 
     Returns:
-        Dictionary containing ticket details, resolution, creation timestamps, and prior agent execution summaries.
+        Dictionary with ticket details, resolution, timestamps, events (status/priority/category
+        changes and comments, newest first), previous summary and prior agent runs.
     """
     if not isinstance(ticket_id, int) or ticket_id <= 0:
         return {"status": "invalid_id", "message": f"Invalid ticket ID: {ticket_id}"}
@@ -246,6 +236,8 @@ def get_ticket_history(ticket_id: int) -> Dict[str, Any]:
                 if r.get("created_at"):
                     r["created_at"] = str(r["created_at"])
 
+            events = _fetch_ticket_events(cur, ticket_id)
+
             return {
                 "status": "found",
                 "ticket_id": int(ticket_row["id"]),
@@ -259,6 +251,7 @@ def get_ticket_history(ticket_id: int) -> Dict[str, Any]:
                 "previous_summary": ticket_row.get("conversation_summary") or ticket_row.get("ai_summary") or "No prior summary recorded",
                 "prior_runs_count": len(runs),
                 "prior_runs": runs,
+                "events": events,
                 "history_note": "Retrieved from Neon PostgreSQL database.",
             }
     except Exception as e:

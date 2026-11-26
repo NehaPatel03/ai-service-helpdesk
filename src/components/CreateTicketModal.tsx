@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { X, Plus, Sparkles, Loader2, AlertCircle } from 'lucide-react';
-import { TicketPriority, TicketCategory } from '@/lib/types';
+import { TicketPriority, TicketCategory, TICKET_CATEGORIES } from '@/lib/types';
 
 interface CreateTicketModalProps {
   isOpen: boolean;
@@ -10,16 +10,7 @@ interface CreateTicketModalProps {
   onTicketCreated?: (ticket: any) => void;
 }
 
-const CATEGORIES: TicketCategory[] = [
-  'Network',
-  'Software',
-  'Hardware',
-  'Access & Security',
-  'Email & Communication',
-  'Cloud & Infrastructure',
-  'Billing & Accounts',
-  'Other'
-];
+const CATEGORIES: readonly TicketCategory[] = TICKET_CATEGORIES;
 
 const PRIORITIES: TicketPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
 

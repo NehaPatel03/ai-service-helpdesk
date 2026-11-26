@@ -82,10 +82,15 @@ export function CategoryBadge({ category }: { category: TicketCategory }) {
     'Email & Communication': '✉️',
     'Cloud & Infrastructure': '☁️',
     'Billing & Accounts': '💳',
-    'Other': '📦'
+    'Other': '📦',
+    'VPN & Access': '🔐',
+    'Software Installation': '📥',
+    'Account & Password': '🔑',
+    'Database': '🗄️',
+    'Performance': '📈',
   };
 
-  const emoji = emojiMap[category] || '📌';
+  const emoji = emojiMap[category] ||'📌';
 
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-slate-800/80 text-slate-300 border border-slate-700">

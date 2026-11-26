@@ -1,25 +1,39 @@
 """
 RAG Pipeline Orchestrator for DigiPlus AI Service.
 
-Controls the full retrieval pipeline based on USE_HYBRID and USE_RERANK feature flags:
-- USE_HYBRID=False, USE_RERANK=False: Basic full-text keyword retrieval.
-- USE_HYBRID=True,  USE_RERANK=False: Dense vector + sparse full-text fused via RRF.
-- USE_HYBRID=True,  USE_RERANK=True:  Hybrid RRF retrieval followed by Gemini neural reranking.
+Retrieval mode (settings.retrieval_mode, overridable per call):
+- "vector":   pgvector cosine similarity only (embeddings-only baseline). USE_HYBRID=false.
+- "fulltext": PostgreSQL full-text search only.
+- "hybrid":   vector + full-text fused with Reciprocal Rank Fusion. USE_HYBRID=true (default).
+
+USE_RERANK=true additionally reranks the top 20 candidates with Gemini down to top_k.
 """
 
 import logging
 from typing import List, Optional
 
-from app.config import settings
+from app.config import RetrievalMode, settings
 from app.db.connection import get_db_connection
+from app.rag.reranker import rerank_candidates
 from app.rag.retriever import (
     CandidateChunk,
-    search_full_text,
     hybrid_search,
+    search_full_text,
+    search_vector,
 )
-from app.rag.reranker import rerank_candidates
 
 logger = logging.getLogger(__name__)
+
+CANDIDATE_POOL = 20
+
+
+def resolve_mode(mode: Optional[RetrievalMode], use_hybrid: Optional[bool]) -> RetrievalMode:
+    """Explicit mode wins, then the legacy use_hybrid override, then settings."""
+    if mode:
+        return mode
+    if use_hybrid is not None:
+        return "hybrid" if use_hybrid else "vector"
+    return settings.retrieval_mode
 
 
 def retrieve_relevant_chunks(
@@ -28,8 +42,10 @@ def retrieve_relevant_chunks(
     top_k: int = 5,
     use_hybrid: Optional[bool] = None,
     use_rerank: Optional[bool] = None,
-    conn = None,
-    client = None,
+    conn=None,
+    client=None,
+    mode: Optional[RetrievalMode] = None,
+    kb_source: Optional[str] = None,
 ) -> List[CandidateChunk]:
     """
     Retrieves the most relevant knowledge base chunks for an incident or query.
@@ -38,10 +54,12 @@ def retrieve_relevant_chunks(
         query: Problem description, ticket title, or keyword search query.
         category: Optional category filter.
         top_k: Final number of chunks to return (default 5).
-        use_hybrid: Override for settings.USE_HYBRID flag.
-        use_rerank: Override for settings.USE_RERANK flag.
+        use_hybrid: Legacy override: True -> hybrid, False -> vector only.
+        use_rerank: Override for settings.USE_RERANK.
         conn: Optional active database connection.
         client: Optional Gemini client.
+        mode: Explicit retrieval mode ("vector" | "fulltext" | "hybrid").
+        kb_source: Restrict to kb_articles.source (defaults to settings.KB_SOURCE_FILTER).
 
     Returns:
         List of CandidateChunk instances ranked by relevance.
@@ -50,8 +68,9 @@ def retrieve_relevant_chunks(
     if not clean_query:
         return []
 
-    hybrid_flag = settings.USE_HYBRID if use_hybrid is None else use_hybrid
+    retrieval_mode = resolve_mode(mode, use_hybrid)
     rerank_flag = settings.USE_RERANK if use_rerank is None else use_rerank
+    pool_size = CANDIDATE_POOL if rerank_flag else top_k
 
     db_conn = conn or get_db_connection()
     if db_conn is None:
@@ -59,40 +78,31 @@ def retrieve_relevant_chunks(
         return []
 
     try:
-        # 1. Mode: Basic Full-Text Retrieval
-        if not hybrid_flag:
-            logger.info("Retrieval: Basic full-text search (USE_HYBRID=False)")
-            return search_full_text(
-                conn=db_conn,
-                query=clean_query,
-                category=category,
-                top_k=top_k,
+        logger.info("Retrieval mode=%s rerank=%s", retrieval_mode, rerank_flag)
+        if retrieval_mode == "vector":
+            candidates = search_vector(
+                conn=db_conn, query=clean_query, category=category,
+                top_k=pool_size, client=client, kb_source=kb_source,
+            )
+        elif retrieval_mode == "fulltext":
+            candidates = search_full_text(
+                conn=db_conn, query=clean_query, category=category,
+                top_k=pool_size, kb_source=kb_source,
+            )
+        else:
+            candidates = hybrid_search(
+                conn=db_conn, query=clean_query, category=category,
+                top_k=CANDIDATE_POOL, client=client, kb_source=kb_source,
             )
 
-        # 2. Mode: Hybrid Search (Vector + Full-Text + RRF)
-        logger.info("Retrieval: Hybrid vector + full-text search with RRF")
-        # Fetch up to 20 candidates for fusion and potential reranking
-        fused_candidates = hybrid_search(
-            conn=db_conn,
-            query=clean_query,
-            category=category,
-            top_k=20,
-            client=client,
-        )
-
-        # 3. Mode: Neural Reranking (if USE_RERANK is enabled)
         if rerank_flag:
-            logger.info("Retrieval: Applying Gemini neural reranking (USE_RERANK=True)")
             return rerank_candidates(
                 query=clean_query,
-                candidates=fused_candidates,
+                candidates=candidates,
                 top_k=top_k,
                 client=client,
             )
-
-        # If reranking disabled, return top_k RRF candidates directly
-        return fused_candidates[:top_k]
-
+        return candidates[:top_k]
     finally:
         if conn is None and db_conn:
             db_conn.close()

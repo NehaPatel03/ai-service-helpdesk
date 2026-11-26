@@ -85,14 +85,16 @@ def log_agent_run(trace: AgentExecutionTrace, input_details: Dict[str, Any]) -> 
                     steps_count,
                     used_fallback,
                     grounding_valid,
-                    grounding_details
+                    grounding_details,
+                    schema_retried,
+                    error
                 ) VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                 ) RETURNING id;
             """, (
                 db_ticket_id,
                 json.dumps(safe_input),
-                json.dumps(serialized_tool_calls),
+                json.dumps(serialized_tool_calls, default=str),
                 json.dumps(output_data) if output_data else None,
                 trace.latency_ms,
                 trace.tokens_in,
@@ -103,6 +105,8 @@ def log_agent_run(trace: AgentExecutionTrace, input_details: Dict[str, Any]) -> 
                 trace.used_fallback,
                 trace.grounding.is_valid,
                 json.dumps(grounding_data),
+                trace.schema_retried,
+                trace.error,
             ))
             run_id = cur.fetchone()[0]
         conn.commit()

@@ -14,18 +14,10 @@ import {
   FileCode,
   CheckCircle2
 } from 'lucide-react';
-import { KnowledgeArticle } from '@/lib/types';
+import { KnowledgeArticle, TICKET_CATEGORIES } from '@/lib/types';
 import { CategoryBadge } from '@/components/Badges';
 
-const CATEGORIES = [
-  'All',
-  'Network',
-  'Software',
-  'Hardware',
-  'Access & Security',
-  'Email & Communication',
-  'Cloud & Infrastructure'
-];
+const CATEGORIES = ['All', ...TICKET_CATEGORIES.filter(c => c !== 'Billing & Accounts')];
 
 export default function KnowledgeBasePage() {
   const [articles, setArticles] = useState<KnowledgeArticle[]>([]);

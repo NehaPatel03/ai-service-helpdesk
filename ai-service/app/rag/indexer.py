@@ -76,6 +76,61 @@ def index_article(
     return len(chunks)
 
 
+def ticket_embedding_text(title: str, description: str) -> str:
+    """Text embedded for a ticket: its symptoms (title + description), not the resolution."""
+    return f"{(title or '').strip()}\n\n{(description or '').strip()}".strip()
+
+
+def index_tickets(
+    conn=None,
+    gemini_client=None,
+    batch_size: int = 20,
+    only_missing: bool = True,
+) -> Dict[str, Any]:
+    """
+    Embeds tickets into tickets.embedding for related-ticket vector search.
+
+    Args:
+        only_missing: When True (default) only tickets with a NULL embedding are embedded.
+
+    Returns:
+        Summary dict with tickets_indexed and duration_seconds.
+    """
+    start_time = time.time()
+    db_conn = conn or get_db_connection()
+    if db_conn is None:
+        raise RuntimeError("Could not connect to PostgreSQL database for ticket indexing.")
+
+    try:
+        with db_conn.cursor(cursor_factory=RealDictCursor) as cur:
+            where = "WHERE embedding IS NULL" if only_missing else ""
+            cur.execute(f"SELECT id, title, description FROM tickets {where} ORDER BY id ASC;")
+            tickets = cur.fetchall()
+
+        total = 0
+        for i in range(0, len(tickets), batch_size):
+            batch = tickets[i : i + batch_size]
+            texts = [ticket_embedding_text(t["title"], t["description"]) for t in batch]
+            vectors = embed_texts(texts, client=gemini_client, batch_size=batch_size)
+            with db_conn.cursor() as cur:
+                execute_batch(
+                    cur,
+                    "UPDATE tickets SET embedding = %s::vector WHERE id = %s;",
+                    [(vec, t["id"]) for vec, t in zip(vectors, batch)],
+                )
+            db_conn.commit()
+            total += len(batch)
+            logger.info("Embedded %d/%d tickets", total, len(tickets))
+
+        return {
+            "tickets_indexed": total,
+            "duration_seconds": round(time.time() - start_time, 2),
+        }
+    finally:
+        if conn is None and db_conn:
+            db_conn.close()
+
+
 def index_all_articles(
     conn = None,
     gemini_client = None,

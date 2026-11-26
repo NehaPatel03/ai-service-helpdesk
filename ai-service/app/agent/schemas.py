@@ -40,7 +40,10 @@ class AgentExecutionTrace(BaseModel):
     steps_count: int = 0
     tool_calls: List[ToolCallRecord] = Field(default_factory=list)
     final_analysis: Optional[Analysis] = None
-    valid_schema: bool = True
+    # True only when a model response was validated against Analysis (first try or retry).
+    valid_schema: bool = False
+    schema_retried: bool = False
+    agent_run_id: Optional[int] = None
     grounding: GroundingResult = Field(default_factory=GroundingResult)
     latency_ms: int = 0
     tokens_in: int = 0

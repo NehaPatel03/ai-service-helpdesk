@@ -11,6 +11,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from app.config import settings
+from app.llm import get_genai_client
 from app.rag.retriever import CandidateChunk
 
 logger = logging.getLogger(__name__)
@@ -55,13 +56,7 @@ def rerank_candidates(
     candidate_map: Dict[int, CandidateChunk] = {c.chunk_id: c for c in pool}
 
     # Initialize Gemini client if available
-    gemini_client = client
-    if gemini_client is None and settings.GEMINI_API_KEY:
-        try:
-            from google import genai
-            gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        except Exception as e:
-            logger.warning("Could not initialize Gemini client for reranking: %s", e)
+    gemini_client = client if client is not None else get_genai_client()
 
     if gemini_client is None:
         logger.info("Gemini client unavailable for reranking; using RRF fallback order.")
@@ -97,7 +92,7 @@ Instructions:
   {{"chunk_id": 123, "relevance_score": 0.95, "reasoning": "Direct match for VPN gateway timeout"}}
 ]"""
 
-    models_to_try = [settings.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-3.8-flash"]
+    models_to_try = settings.gemini_models
     reranked_data: Optional[List[Dict[str, Any]]] = None
 
     for model_name in models_to_try:

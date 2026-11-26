@@ -16,7 +16,7 @@ import {
   Bot,
   DownloadCloud
 } from 'lucide-react';
-import { Ticket, TicketStatus, TicketPriority, TicketCategory } from '@/lib/types';
+import { Ticket, TicketStatus, TicketPriority, TicketCategory, TICKET_CATEGORIES } from '@/lib/types';
 import { StatusBadge, PriorityBadge, CategoryBadge } from '@/components/Badges';
 import { CreateTicketModal } from '@/components/CreateTicketModal';
 import { DatasetImportModal } from '@/components/DatasetImportModal';
@@ -30,17 +30,7 @@ const STATUS_TABS: { label: string; value: string; emoji: string }[] = [
 ];
 
 const PRIORITIES = ['All', 'Urgent', 'High', 'Medium', 'Low'];
-const CATEGORIES = [
-  'All',
-  'Network',
-  'Software',
-  'Hardware',
-  'Access & Security',
-  'Email & Communication',
-  'Cloud & Infrastructure',
-  'Billing & Accounts',
-  'Other'
-];
+const CATEGORIES = ['All', ...TICKET_CATEGORIES];
 
 export default function TicketsPage() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
