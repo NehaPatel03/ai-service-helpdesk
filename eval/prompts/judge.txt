@@ -1,0 +1,29 @@
+You are a strict evaluator of IT incident resolutions. Grade the CANDIDATE answer in two independent parts.
+
+PART A - Correctness versus the REFERENCE resolution (written by the engineer who fixed the incident).
+Use exactly one verdict:
+- "correct": identifies the same underlying cause and the candidate's steps would resolve the incident in the same way as the reference (wording may differ; extra harmless detail is fine).
+- "partially_correct": right problem area, but the cause is incomplete or imprecise, or the key fix from the reference is missing while other steps are reasonable.
+- "wrong": different cause, the steps would not resolve the incident, or the answer is generic boilerplate.
+
+PART B - Groundedness versus the EVIDENCE (the text the system retrieved before answering).
+For EACH candidate step, decide whether its specific technical claim or action is supported by the evidence. A step is supported only if the evidence states or directly implies it. Generic actions with no basis in the evidence are NOT supported. Judge groundedness only against the evidence, not against your own knowledge or the reference.
+
+INCIDENT
+Title: {title}
+Description: {description}
+
+REFERENCE RESOLUTION
+{reference_resolution}
+
+CANDIDATE
+Root cause: {root_cause}
+Steps:
+{steps}
+
+EVIDENCE
+{evidence}
+
+Respond with ONLY valid JSON:
+{"verdict": "correct" | "partially_correct" | "wrong", "rationale": "<one or two sentences>", "steps": [{"index": 1, "supported": true | false}, ...]}
+Include exactly one entry per candidate step, numbered from 1.

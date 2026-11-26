@@ -179,6 +179,7 @@ def run_incident_agent(
     ticket: TicketInput,
     max_steps: int = 5,
     client: Optional[Any] = None,
+    persist: bool = True,
 ) -> Tuple[Analysis, AgentExecutionTrace]:
     """
     Executes the multi-step tool-using Gemini Agent loop to investigate an incident ticket.
@@ -191,6 +192,8 @@ def run_incident_agent(
         ticket: TicketInput incident details.
         max_steps: Maximum model turns (default 5).
         client: Optional pre-configured Google GenAI client (for testing/dependency injection).
+        persist: When False (evaluation runs) nothing is written to the database: no
+            conversation memory read/update and no agent_runs row.
 
     Returns:
         Tuple of (Analysis, AgentExecutionTrace). trace.agent_run_id is set when the run
@@ -201,7 +204,7 @@ def run_incident_agent(
     ticket_token = current_ticket_id.set(ticket.id)
 
     try:
-        previous_memory = get_ticket_memory(ticket.id)
+        previous_memory = get_ticket_memory(ticket.id) if persist else None
         system_prompt = SYSTEM_PROMPT_TEMPLATE or "You are a Senior IT Service Desk AI Troubleshooting Agent."
         user_prompt = _build_user_prompt(ticket, previous_memory)
 
@@ -227,10 +230,11 @@ def run_incident_agent(
         trace.latency_ms = int((time.time() - start_time) * 1000)
 
         # Conversation memory persists only for successful model-generated analyses
-        if not trace.used_fallback and trace.status == "success":
+        if persist and not trace.used_fallback and trace.status == "success":
             update_ticket_memory(ticket.id, compose_rolling_summary(previous_memory, sanitized))
 
-        trace.agent_run_id = log_agent_run(trace, ticket.model_dump())
+        if persist:
+            trace.agent_run_id = log_agent_run(trace, ticket.model_dump())
         return sanitized, trace
     finally:
         current_ticket_id.reset(ticket_token)
@@ -246,6 +250,7 @@ def _generate(client: Any, contents: List[Any], config: Any, trace: AgentExecuti
             last_err = call_err
             logger.warning("Agent call with model %s failed: %s", model, call_err)
             continue
+        trace.models_used.append(model)
         meta = getattr(response, "usage_metadata", None)
         if meta:
             trace.tokens_in += getattr(meta, "prompt_token_count", 0) or 0

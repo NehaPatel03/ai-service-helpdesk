@@ -44,6 +44,7 @@ class AgentExecutionTrace(BaseModel):
     valid_schema: bool = False
     schema_retried: bool = False
     agent_run_id: Optional[int] = None
+    models_used: List[str] = Field(default_factory=list)
     grounding: GroundingResult = Field(default_factory=GroundingResult)
     latency_ms: int = 0
     tokens_in: int = 0
