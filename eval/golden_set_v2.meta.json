@@ -1,0 +1,12 @@
+{
+  "generated_at": "2026-11-26T19:15:40+00:00",
+  "generator": "scripts/generate_golden_v2.py",
+  "model": "gemini-3.5-flash-lite",
+  "prompt": "eval/prompts/rewrite_golden.txt",
+  "tickets": 60,
+  "underspecified": 15,
+  "flagged_for_review": [],
+  "reviewed": false,
+  "reviewed_by": null,
+  "notes": "Set reviewed=true only after checking eval/golden_v2_review.csv; eval/run.py refuses unreviewed v2."
+}

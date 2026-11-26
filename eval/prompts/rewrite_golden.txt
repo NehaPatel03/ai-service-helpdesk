@@ -1,0 +1,19 @@
+You are writing a realistic IT helpdesk ticket for an evaluation dataset. Rewrite the ORIGINAL ticket as it would actually be submitted by {persona}.
+
+ORIGINAL TICKET (technical, written by an engineer)
+Title: {title}
+Description: {description}
+
+The underlying problem must stay the same, so that the same fix still applies:
+{reference_resolution}
+
+STYLE: {style}
+
+HARD RULES
+- Describe what the person observes and the business impact, not the technical cause.
+- Do NOT use any of these words (in any form): {forbidden}
+- Do NOT include error codes, port names, IP addresses, file or process names, registry keys, commands, or product/vendor names, unless a non-technical person would plausibly read them off the screen.
+- Do NOT state the root cause or the fix.
+- Title: 5 to 12 words. Description: 25 to 70 words, first person or on behalf of a team.
+
+{feedback}Respond with ONLY valid JSON: {"title": "...", "description": "..."}

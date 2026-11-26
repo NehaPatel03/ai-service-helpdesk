@@ -39,7 +39,8 @@ def render_markdown(doc: Dict[str, Any], results_path: str) -> str:
         "## Run",
         "",
         f"- Mode: `{meta['mode']}` | started {meta['started_at']} | finished {meta.get('finished_at') or 'incomplete'}",
-        f"- Golden tickets evaluated: {ds['tickets_evaluated']} of {ds['golden_total']} (held out; leakage check passed)",
+        f"- Golden set: `{meta.get('golden_set', 'eval/golden_set.jsonl')}` ({meta.get('golden_review_status', 'original')}); "
+        f"{ds['tickets_evaluated']} of {ds['golden_total']} tickets evaluated (held out; leakage check passed)",
         f"- Searchable corpus: {ds['kb_articles_searchable']} KB articles (source=`{meta['kb_source']}`), "
         f"{ds['tickets_searchable']} historical tickets",
         f"- Answer model: `{meta['answer_model']}` | judge model: `{meta['judge_model']}` | embeddings: `{meta['embed_model']}` ({meta['embed_dim']}-dim)",
@@ -99,6 +100,12 @@ def render_markdown(doc: Dict[str, Any], results_path: str) -> str:
         "- Each golden ticket has exactly one relevant article, so Recall@5 is binary per ticket.",
         "- The judge is an LLM from the same family as the answer model; spot-check it with the exported judgment CSV.",
     ]
+    if "v2" in str(meta.get("golden_set", "")):
+        lines.append("- Golden set v2 tickets were rewritten from v1 by Gemini (`scripts/generate_golden_v2.py`) as plain-language "
+                     "user reports with the KB articles' distinctive terms banned, then reviewed by a human; the rewriting model "
+                     "is from the same family as the answer and judge models.")
+    if meta.get("golden_review_status") == "unreviewed":
+        lines.append("- **The golden set used here has NOT been human-reviewed; treat these numbers as provisional.**")
     if meta["mode"] != "all":
         lines.append(f"- This is a `{meta['mode']}` run on a subset of the golden set; it is not the full evaluation.")
     return "\n".join(lines) + "\n"

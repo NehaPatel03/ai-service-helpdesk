@@ -64,6 +64,14 @@ def _save(doc: dict, path: Path, attempts: int = 10) -> None:
             time.sleep(0.5 * (attempt + 1))
 
 
+def golden_review_status(path: Path) -> str:
+    """'original' for the v1 set (no meta file), else 'reviewed' / 'unreviewed' from <name>.meta.json."""
+    meta = path.with_suffix(".meta.json")
+    if not meta.exists():
+        return "original"
+    return "reviewed" if json.loads(meta.read_text(encoding="utf-8")).get("reviewed") is True else "unreviewed"
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Run the DigiPlus evaluation harness.")
     mode = p.add_mutually_exclusive_group()
@@ -78,6 +86,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--judge-model", default=os.getenv("EVAL_JUDGE_MODEL") or None, help="Judge model (default: GEMINI_MODEL).")
     p.add_argument("--export-judgments", type=int, default=20, help="Rows in the manual-review CSV.")
     p.add_argument("--update-report", action="store_true", help="Write EVAL_RESULTS.md even for partial/smoke runs.")
+    p.add_argument("--golden", type=Path, default=GOLDEN_PATH,
+                   help="Golden set JSONL (default eval/golden_set.jsonl; harder set: eval/golden_set_v2.jsonl).")
+    p.add_argument("--allow-unreviewed", action="store_true",
+                   help="Use a golden set whose .meta.json is not marked reviewed (results are flagged).")
     args = p.parse_args(argv)
     if not (args.all or args.smoke or args.resume):
         p.error("one of --all, --smoke or --resume is required")
@@ -110,7 +122,13 @@ def main(argv=None) -> int:
             return 1
         doc = None
 
-    golden = load_golden(GOLDEN_PATH)
+    golden_path = (ROOT / doc["run"]["golden_set"]) if doc and doc["run"].get("golden_set") else args.golden.resolve()
+    review_status = golden_review_status(golden_path)
+    if review_status == "unreviewed" and not args.allow_unreviewed:
+        print(f"{golden_path.name} has not been reviewed (see {golden_path.with_suffix('.meta.json').name}). "
+              "Review it and set \"reviewed\": true, or pass --allow-unreviewed.", file=sys.stderr)
+        return 1
+    golden = load_golden(golden_path)
     by_id = {g.ticket_id: g for g in golden}
 
     conn = get_db_connection()
@@ -144,6 +162,8 @@ def main(argv=None) -> int:
                 "top_k": TOP_K,
                 "rpm": args.rpm,
                 "judge": not args.no_judge,
+                "golden_set": str(golden_path.relative_to(ROOT)).replace("\\", "/"),
+                "golden_review_status": review_status,
             },
             "dataset": {"golden_total": len(golden), "tickets_evaluated": len(ticket_ids), **stats},
             "configs": configs,
@@ -203,7 +223,8 @@ def main(argv=None) -> int:
     rel = str(results_path.relative_to(ROOT)).replace("\\", "/")
     report = render_markdown(doc, rel)
     results_path.with_suffix(".md").write_text(report, encoding="utf-8")
-    if (doc["run"]["mode"] == "all" and complete) or args.update_report:
+    publishable = doc["run"].get("golden_review_status", "original") != "unreviewed"
+    if publishable and ((doc["run"]["mode"] == "all" and complete) or args.update_report):
         (ROOT / "EVAL_RESULTS.md").write_text(report, encoding="utf-8")
         print("Updated EVAL_RESULTS.md")
     if judge_enabled and args.export_judgments > 0:

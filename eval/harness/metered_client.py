@@ -28,7 +28,9 @@ TRANSIENT_BACKOFF_SECONDS = (5.0, 15.0, 30.0)
 def is_transient_error(error: Exception) -> bool:
     """Server-side / network errors worth retrying (503 high demand, 500, 504, timeouts)."""
     text = str(error)
-    return any(marker in text for marker in ("503", "UNAVAILABLE", "500 INTERNAL", "504", "DEADLINE_EXCEEDED", "timed out", "Timeout"))
+    markers = ("503", "UNAVAILABLE", "500 INTERNAL", "504", "DEADLINE_EXCEEDED", "timed out", "Timeout",
+               "getaddrinfo", "ConnectError", "Connection reset", "Connection aborted", "RemoteProtocolError")
+    return any(m in text for m in markers) or type(error).__name__ in ("ConnectError", "ConnectTimeout", "ReadTimeout", "RemoteProtocolError")
 
 
 class QuotaExhaustedError(RuntimeError):
