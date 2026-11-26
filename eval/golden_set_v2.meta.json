@@ -6,7 +6,16 @@
   "tickets": 60,
   "underspecified": 15,
   "flagged_for_review": [],
-  "reviewed": false,
-  "reviewed_by": null,
-  "notes": "Set reviewed=true only after checking eval/golden_v2_review.csv; eval/run.py refuses unreviewed v2."
+  "reviewed": true,
+  "reviewed_by": "Claude (AI coding assistant), delegated by the project owner",
+  "notes": "Set reviewed=true only after checking eval/golden_v2_review.csv; eval/run.py refuses unreviewed v2.",
+  "reviewed_at": "2026-11-27",
+  "review_notes": "All 60 rewrites read against their KB article and reference resolution. 55 accepted as generated. 5 edited (2003, 2007, 2038, 2048, 2055) to add one observable symptom because they were otherwise unsolvable; edits re-checked against the banned-term and similarity rules. Not a human expert review: spot-check eval/golden_v2_review.csv.",
+  "edited_ticket_ids": [
+    2003,
+    2007,
+    2038,
+    2048,
+    2055
+  ]
 }
