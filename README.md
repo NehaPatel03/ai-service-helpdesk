@@ -123,7 +123,7 @@ Open http://localhost:3000 (AI service docs: http://127.0.0.1:8000/docs).
 | `USE_HYBRID`, `USE_RERANK`, `RETRIEVAL_MODE` | AI | `true`, `true`, unset | retrieval configuration |
 | `KB_SOURCE_FILTER` | AI | unset | restrict KB retrieval to `kb_articles.source` (eval uses `seed`) |
 | `LLM_TIMEOUT_SECONDS`, `TOOL_TIMEOUT_SECONDS`, `ANALYZE_TIMEOUT_SECONDS` | AI | `30`, `15`, `50` | request / tool / whole-run timeouts |
-| `LLM_MAX_ATTEMPTS` | AI | `3` | retries with exponential backoff on 429/5xx |
+| `LLM_MAX_ATTEMPTS` | AI | `3` | retries with exponential backoff on 5xx (a 429 quota error switches to the next fallback model instead) |
 | `CORS_ORIGINS` | AI | localhost:3000 | comma-separated allowed browser origins |
 | `RATE_LIMIT_ANALYZE_PER_MIN`, `RATE_LIMIT_SEARCH_PER_MIN`, `RATE_LIMIT_FEEDBACK_PER_MIN` | AI (+web) | `10`, `60`, `30` | per-client limits (`0` disables) |
 | `RATE_LIMIT_CHAT_PER_MIN` | web | `20` | chat assistant limit |
@@ -148,7 +148,7 @@ Open http://localhost:3000 (AI service docs: http://127.0.0.1:8000/docs).
 | GET | `/tickets/{id}/similar?limit=` | similar tickets (stored embedding + full-text, RRF) |
 | GET | `/analytics` | analysis counts, schema-valid / grounding / fallback rates, feedback |
 
-Production basics: CORS allow-list, per-client sliding-window rate limits (429 + `Retry-After`), Gemini retries with backoff, per-call / per-tool / per-run timeouts, JSON access logs with `X-Request-ID`.
+Production basics: CORS allow-list, per-client sliding-window rate limits (429 + `Retry-After`), Gemini retries with backoff on server errors plus model fallback on quota errors, per-call / per-tool / per-run timeouts, JSON access logs with `X-Request-ID`.
 
 ---
 

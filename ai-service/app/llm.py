@@ -37,14 +37,17 @@ def get_genai_client() -> Optional["genai.Client"]:  # noqa: F821
             http_options=types.HttpOptions(
                 # HttpOptions.timeout is expressed in milliseconds.
                 timeout=int(settings.LLM_TIMEOUT_SECONDS * 1000),
-                # Exponential backoff with jitter on rate limits and transient server errors.
+                # Exponential backoff with jitter on transient server errors. 429 is deliberately
+                # NOT retried here: a quota 429 (e.g. the free tier's per-day limit) never succeeds
+                # on retry and only burns the tool/request timeouts. Callers move straight to the
+                # next model in GEMINI_FALLBACK_MODELS instead; the eval harness waits out 429s itself.
                 retry_options=types.HttpRetryOptions(
                     attempts=settings.LLM_MAX_ATTEMPTS,
                     initial_delay=1.0,
                     max_delay=20.0,
                     exp_base=2.0,
                     jitter=1.0,
-                    http_status_codes=[429, 500, 502, 503, 504],
+                    http_status_codes=[500, 502, 503, 504],
                 ),
             ),
         )

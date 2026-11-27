@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { Ticket, AIAnalysisResult, KnowledgeArticle, TICKET_CATEGORIES, TicketCategory, TicketPriority } from './types';
 import { getAllKBArticles } from './db';
+import { describeError, geminiModels } from './geminiModels';
 
 const VALID_CATEGORIES = TICKET_CATEGORIES;
 
@@ -43,11 +44,10 @@ Respond ONLY with valid JSON conforming to this exact structure:
     try {
       const ai = new GoogleGenAI({ apiKey });
       
-      // Try with current flash models using the official SDK
-      const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+      // Same models as the AI service (GEMINI_MODEL, then GEMINI_FALLBACK_MODELS)
       let rawText: string | undefined;
 
-      for (const model of modelsToTry) {
+      for (const model of geminiModels()) {
         try {
           const response = await ai.models.generateContent({
             model,
@@ -61,7 +61,7 @@ Respond ONLY with valid JSON conforming to this exact structure:
           rawText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text;
           if (rawText) break;
         } catch (modelErr) {
-          console.warn(`Attempt with ${model} failed, trying fallback model...`, (modelErr instanceof Error ? (modelErr instanceof Error ? modelErr.message : String(modelErr)) : String(modelErr)));
+          console.warn(`Attempt with ${model} failed, trying fallback model...`, describeError(modelErr));
         }
       }
 

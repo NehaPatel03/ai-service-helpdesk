@@ -8,6 +8,7 @@ import {
 } from './db';
 import { isPostgresAvailable, pgGetTicketById, pgGetRelevantKBArticles } from './postgres';
 import { findSimilarIncidents } from './similarity';
+import { describeError, geminiModels } from './geminiModels';
 
 export async function processTicketChat(
   ticketId: number, 
@@ -145,10 +146,9 @@ ${similarContext}
     parts: [{ text: newMessage }]
   });
 
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
   let replyText = '';
 
-  for (const model of modelsToTry) {
+  for (const model of geminiModels()) {
     try {
       const response = await ai.models.generateContent({
         model,
@@ -159,8 +159,8 @@ ${similarContext}
       });
       replyText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || '';
       if (replyText) break;
-    } catch {
-      // try fallback model
+    } catch (modelErr) {
+      console.warn(`Chat: model ${model} failed, trying next:`, describeError(modelErr));
     }
   }
 
